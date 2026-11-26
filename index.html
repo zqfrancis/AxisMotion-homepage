@@ -192,7 +192,7 @@ const APPS = [
   { zh: '海天雪线', en: 'Sea-to-Sky Snowline',
     zhDesc: '大温滑雪管家：出发判决、逐小时天气、上山路况与打包清单',
     enDesc: 'Vancouver ski butler: go/no-go verdict, hourly weather, road conditions and packing list',
-    url: 'https://zqfrancis.github.io/HaiTianXueXian/', color: 0x5eead4 },
+    url: 'https://haitianxuexian.axismotionai-info.workers.dev/', color: 0x5eead4 },
 ];
 
 const T = {
@@ -747,7 +747,7 @@ function makeTVTexture() {
 // 语言切换时由 signMats 的 redraw 回调重绘（见 applyLang）。
 // 海天雪线海报用真实 logo 图（与世界同源，无跨域问题）；加载完后重绘工具屋海报
 const logoImg = new Image();
-logoImg.src = 'https://zqfrancis.github.io/HaiTianXueXian/logo.jpg';
+logoImg.src = 'https://haitianxuexian.axismotionai-info.workers.dev/logo.jpg';
 logoImg.onload = () => {
   for (const s of signMats) {
     if (s.logoPoster) { s.mat.map = makePosterArt(8); s.mat.needsUpdate = true; }
