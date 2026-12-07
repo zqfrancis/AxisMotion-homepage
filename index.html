@@ -197,6 +197,10 @@ const APPS = [
     zhDesc: '大温小生意客户本：添加客户、客户明细、排课表，纸面台账一样简单',
     enDesc: 'Client ledger for Greater Vancouver small businesses: add clients, details, schedule',
     url: 'https://kehu-guanli.axismotionai-info.workers.dev/', color: 0x1f4d2e },
+  { zh: '课程报告', en: 'Lesson Card',
+    zhDesc: '滑雪私教课程报告卡：填缆车、雪道、课程内容，生成 PDF 报告',
+    enDesc: 'Ski lesson report card: fill lifts, runs and content, generate a PDF report',
+    url: 'https://zqfrancis.github.io/LessonCard/', color: 0x2e7d4f },
 ];
 
 const T = {
@@ -710,6 +714,7 @@ function interactables() {
     return [
       { x: 688, z: -2, r: 3, zh: '打开海天雪线', en: 'Open Sea-to-Sky Snowline', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[8].url },
       { x: 672, z: 3.5, r: 3, zh: '打开客户管理系统', en: 'Open Customer Manager', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[9].url },
+      { x: 688, z: 3.5, r: 3, zh: '打开课程报告', en: 'Open Lesson Card', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[10].url },
       { x: 680, z: 7.0, r: 2.2, zh: '从门口出去', en: 'Exit through the door', btnZh: '出去', btnEn: 'Exit', run: exitRoom },
     ];
   }
@@ -896,6 +901,20 @@ function makePosterArt(appIdx) {
       g.fillText(btns[i], 30, 180 + i * 28);
       g.fillStyle = '#c9a227'; g.fillRect(212, 172 + i * 28, 14, 6);
     }
+  } else if (appIdx === 10) { // 课程报告：空白报告卡——白纸、横线、绿色无事故印章
+    g.fillStyle = '#fffdf5'; g.fillRect(0, 0, 256, 252);
+    g.fillStyle = '#2e7d4f'; g.fillRect(0, 0, 256, 54);
+    g.fillStyle = '#fff'; g.font = 'bold 30px sans-serif'; g.textAlign = 'center';
+    g.fillText('课程报告', 128, 38);
+    g.strokeStyle = 'rgba(46,125,79,.35)'; g.lineWidth = 1.5;
+    for (let y = 78; y <= 150; y += 24) { g.beginPath(); g.moveTo(18, y); g.lineTo(238, y); g.stroke(); }
+    g.fillStyle = '#2e7d4f'; g.font = '15px sans-serif'; g.textAlign = 'left';
+    g.fillText('缆车 · 雪道 · 课程内容', 22, 72);
+    g.fillText('成就 · 下一阶段练习', 22, 96);
+    g.strokeStyle = '#2e7d4f'; g.lineWidth = 3;
+    g.beginPath(); g.arc(205, 108, 24, 0, 7); g.stroke();
+    g.fillStyle = '#2e7d4f'; g.font = 'bold 15px sans-serif'; g.textAlign = 'center';
+    g.fillText('无事故', 205, 113);
   } else { // 毛豆琴音：钢琴键 + 音符 + 计时
     g.fillStyle = '#fdf6e3'; g.fillRect(0, 0, 256, 252);
     g.fillStyle = '#222'; g.font = 'bold 44px sans-serif'; g.textAlign = 'center';
@@ -1185,6 +1204,18 @@ for (const [bz, c] of [[-2, 0x22d3ee], [0.5, 0xff6b35]]) {
   const poster = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 3.4), pMat);
   poster.rotation.y = Math.PI / 2;
   poster.position.set(px + 0.28, 3, 3.5); scene.add(poster);
+}
+
+// 工具屋墙上海报：东墙课程报告海报（报告卡风，与西墙客户管理系统相对）
+{
+  const px = 680 + 11;
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.12, 3.7, 2.7), mat(0x3a2c1c));
+  frame.position.set(px - 0.21, 3, 3.5); scene.add(frame);
+  const pMat = new THREE.MeshBasicMaterial({ map: makePosterArt(10) });
+  signMats.push({ mat: pMat, redraw: () => makePosterArt(10) });
+  const poster = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 3.4), pMat);
+  poster.rotation.y = -Math.PI / 2;
+  poster.position.set(px - 0.28, 3, 3.5); scene.add(poster);
 }
 
 /* ============ 移动 / 碰撞 / 传送门 ============ */
