@@ -31,6 +31,32 @@
   .hudbtn:active { transform: scale(.94); }
   #btnMenu { position: absolute; top: 14px; right: 16px; }
   #btnLang { position: absolute; top: 56px; right: 16px; }
+  /* 天气 / 昼夜面板：左上角标题下，开始界面上也能先同步 */
+  #envPanel {
+    position: fixed; top: 76px; left: 16px; z-index: 15;
+    display: flex; flex-direction: column; gap: 6px; align-items: flex-start;
+    pointer-events: none; max-width: min(78vw, 340px);
+  }
+  #weatherBadge {
+    background: rgba(0,0,0,.42); border: 1px solid rgba(255,255,255,.35);
+    border-radius: 999px; padding: 6px 12px; font-size: 13.5px; font-weight: 700;
+    text-shadow: 0 1px 4px rgba(0,0,0,.5); white-space: nowrap;
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+  }
+  #envRow { display: flex; gap: 6px; flex-wrap: wrap; }
+  .envbtn {
+    pointer-events: auto; cursor: pointer; border: 1px solid rgba(255,255,255,.5);
+    background: rgba(0,0,0,.35); color: #fff; border-radius: 999px;
+    padding: 6px 12px; font-size: 13px; font-weight: 700;
+  }
+  .envbtn:active { transform: scale(.94); }
+  .envbtn.on { background: #ffd32a; color: #222; border-color: #ffd32a; }
+  @media (max-width: 560px) {
+    #title { font-size: 18px; }
+    #envPanel { top: 68px; left: 12px; }
+    #weatherBadge { font-size: 12.5px; padding: 5px 10px; }
+    .envbtn { font-size: 12.5px; padding: 5px 10px; }
+  }
   #cross {
     position: absolute; left: 50%; top: 50%; width: 8px; height: 8px;
     margin: -4px 0 0 -4px; border-radius: 50%;
@@ -131,6 +157,16 @@
 
 <div id="joy"><div id="joyKnob"></div></div>
 
+<div id="envPanel">
+  <div id="weatherBadge">…</div>
+  <div id="envRow">
+    <button class="envbtn" id="btnWeatherSync"></button>
+    <button class="envbtn" id="btnModeAuto"></button>
+    <button class="envbtn" id="btnModeDay"></button>
+    <button class="envbtn" id="btnModeNight"></button>
+  </div>
+</div>
+
 <div class="overlay" id="startOverlay">
   <h1>AxisMotion</h1>
   <p id="startText"></p>
@@ -217,12 +253,16 @@ const T = {
     start: '欢迎来到 AxisMotion 的世界。<br>现在有四间可以走进去的房子：游戏屋、道馆、琴房、工具屋。<br>推门进去，里面各有天地。<br>往北走，还有魔法城堡、跨谷高架桥和一列会跑的魔法列车，湖在东边，群山在远处。',
     startBtn: '进入世界', startMenu: '不想走路？直接看应用列表',
     menuTitle: 'AxisMotion 应用列表', classic: '经典列表版（原来那页）', close: '回到世界',
+    syncWeather: '同步我这里的天气', modeAuto: '自动', modeDay: '白天', modeNight: '夜晚',
+    weatherLoading: '天气同步中…', defaultPlace: '默认地点', locating: '定位中…',
     selectTitle: '选个游戏玩', nGl: '这个浏览器不支持 3D，试试换个现代浏览器，或去看经典列表版。' },
   en: { subtitle: 'First-person world: four houses you can actually walk into',
     menu: 'App list', hint: 'Click to lock mouse · WASD to move · Shift to run · Press E near a door',
     start: 'Welcome to the AxisMotion world.<br>Four houses are open now: the Game House, the Dojo, the Piano Room, and the Tool House.<br>Push the door and step inside.<br>Head north for the magic castle, the viaduct and a moving magic train, with a lake to the east and mountains all around.',
     startBtn: 'Enter the world', startMenu: 'Skip walking, show the app list',
     menuTitle: 'AxisMotion apps', classic: 'Classic list page', close: 'Back to the world',
+    syncWeather: 'Sync my weather', modeAuto: 'Auto', modeDay: 'Day', modeNight: 'Night',
+    weatherLoading: 'Syncing weather…', defaultPlace: 'default place', locating: 'Locating…',
     selectTitle: 'Pick a game', nGl: 'This browser does not support 3D. Try a modern browser, or use the classic list page.' },
 };
 let lang = localStorage.getItem('axismotion-lang') || 'zh';
@@ -257,7 +297,9 @@ const player = new THREE.Vector3(0, EYE, 10); // 出生点：广场南侧，面�
 camera.position.copy(player);
 
 // 黄昏光：淡紫暮色半球光 + 低角度暖太阳（西边，-X），取代正午顶光
-scene.add(new THREE.HemisphereLight(0x9a7bb0, 0x6b4a35, 0.6));
+// （初始值是黄昏，天气/昼夜系统启动后会平滑过渡到当前状态）
+const hemi = new THREE.HemisphereLight(0x9a7bb0, 0x6b4a35, 0.6);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffb36b, 1.5);
 sun.position.set(-70, 16, 30);
 sun.castShadow = true;
@@ -269,6 +311,276 @@ sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
 scene.add(sun);
 
 const mat = (c, extra) => new THREE.MeshLambertMaterial(Object.assign({ color: c }, extra || {}));
+
+/* ============ 窗户系统：四间房子每面墙一扇窗，同一套窗框语言 ============
+   墙板按窗洞分段拼装（真开洞，不是贴图）；深色木框 + 十字窗棂 + 窗台。
+   室内窗外是分层低模风景（远景画布 + 前景山/树/城堡/火车做视差），
+   远景随昼夜与天气重绘。外墙窗玻璃与室内暖光由环境系统统一调色。 */
+const windowFrameMat = mat(0x5a3a1e);
+const windowTrimMat = new THREE.MeshBasicMaterial({ color: 0x8a6a42 }); // 夜里变暖的窗框内衬
+const exteriorGlassMat = new THREE.MeshBasicMaterial({ color: 0xffc46b, transparent: true, opacity: 0.94 });
+const houseInteriorMat = new THREE.MeshBasicMaterial({ color: 0x59452e }); // 外墙窗洞后的室内暖光体
+const interiorGlassMat = new THREE.MeshBasicMaterial({ color: 0xbfe0f2, transparent: true, opacity: 0.13, depthWrite: false, side: THREE.DoubleSide });
+const windowGlowMat = new THREE.MeshBasicMaterial({ color: 0xffbe6b, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+const scenicGroundMat = mat(0x5da83a);
+const scenicSilhouetteMat = mat(0x4c6a8a);
+const scenicTreeMat = mat(0x2e7d32);
+const scenicCastleMat = mat(0x9a8f7d);
+const scenicLakeMat = new THREE.MeshBasicMaterial({ color: 0x4a6a9a });
+
+// 环境状态（当前值平滑追目标值）：day 0=夜 1=昼，solar 为日出→日落进度
+const envCur = { day: 0.35, twilight: 0.65, cloud: 0.2, rain: 0, snow: 0, fog: 0, solar: 0.82 };
+const envTarget = { day: 0.35, twilight: 0.65, cloud: 0.2, rain: 0, snow: 0, fog: 0, solar: 0.82 };
+const mixCol = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), Math.max(0, Math.min(1, t)));
+function envPalette() {
+  const d = envCur.day, tw = envCur.twilight, cl = envCur.cloud;
+  const skyTop = mixCol(0x071426, 0x4f9be0, d).lerp(new THREE.Color(0x54687f), cl * 0.55).lerp(new THREE.Color(0x6a4a8a), tw * 0.35);
+  const skyBottom = mixCol(0x12263f, 0xcfe8f7, d).lerp(new THREE.Color(0x9db0bf), cl * 0.5).lerp(new THREE.Color(0xf08a4e), tw * 0.75);
+  const fog = mixCol(0x0a1626, 0xbcd9ea, d).lerp(new THREE.Color(0x93a7b8), cl * 0.45).lerp(new THREE.Color(0xd98a63), tw * 0.7);
+  const sun = mixCol(0x9db8ff, 0xfff2cc, d).lerp(new THREE.Color(0xff9e57), tw * 0.8);
+  const hemiSky = mixCol(0x2c4470, 0xbfe3ff, d).lerp(new THREE.Color(0x9a7bb0), tw * 0.55);
+  const hemiGround = mixCol(0x1c2433, 0x7a9a5a, d).lerp(new THREE.Color(0x6b4a35), tw * 0.6);
+  return { skyTop, skyBottom, fog, sun, hemiSky, hemiGround };
+}
+
+// 带窗洞的墙板：本地坐标 x 沿墙长、y 从地面起、z 为厚度方向
+function wallPanel(length, height, thickness, windows, material) {
+  const grp = new THREE.Group();
+  const seg = (w, h, x, y) => {
+    if (w <= 0.01 || h <= 0.01) return;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, thickness), material);
+    m.position.set(x, y, 0); m.castShadow = true; m.receiveShadow = true; grp.add(m);
+  };
+  let cursor = -length / 2;
+  for (const win of [...windows].sort((a, b) => a.x - b.x)) {
+    const left = win.x - win.w / 2, right = win.x + win.w / 2;
+    const bottom = win.y - win.h / 2, top = win.y + win.h / 2;
+    seg(left - cursor, height, (cursor + left) / 2, height / 2);
+    seg(win.w, bottom, win.x, bottom / 2);
+    seg(win.w, height - top, win.x, (top + height) / 2);
+    cursor = right;
+  }
+  seg(length / 2 - cursor, height, (cursor + length / 2) / 2, height / 2);
+  return grp;
+}
+// 窗框组件：外框 + 暖光内衬 + 十字窗棂 + 窗台 + 玻璃（glow 时加一层夜晚暖光）
+function windowAssembly(win, glassMat, glow) {
+  const grp = new THREE.Group();
+  grp.position.set(win.x, win.y, 0);
+  const ft = 0.16;
+  const bar = (w, h, x, y, depth, material) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, depth), material);
+    m.position.set(x, y, 0); m.castShadow = true; grp.add(m);
+  };
+  bar(win.w + ft * 2, ft, 0, win.h / 2 + ft / 2, 0.44, windowFrameMat);
+  bar(win.w + ft * 2, ft, 0, -win.h / 2 - ft / 2, 0.44, windowFrameMat);
+  bar(ft, win.h, -win.w / 2 - ft / 2, 0, 0.44, windowFrameMat);
+  bar(ft, win.h, win.w / 2 + ft / 2, 0, 0.44, windowFrameMat);
+  // 内衬细边：夜里透暖光，白天是浅木色
+  bar(win.w, 0.055, 0, win.h / 2 - 0.028, 0.46, windowTrimMat);
+  bar(win.w, 0.055, 0, -win.h / 2 + 0.028, 0.46, windowTrimMat);
+  bar(0.055, win.h, -win.w / 2 + 0.028, 0, 0.46, windowTrimMat);
+  bar(0.055, win.h, win.w / 2 - 0.028, 0, 0.46, windowTrimMat);
+  // 十字窗棂
+  bar(0.07, win.h, 0, 0, 0.16, windowFrameMat);
+  bar(win.w, 0.07, 0, 0, 0.16, windowFrameMat);
+  // 窗台
+  const sill = new THREE.Mesh(new THREE.BoxGeometry(win.w + 0.55, 0.14, 0.66), windowFrameMat);
+  sill.position.set(0, -win.h / 2 - ft - 0.05, 0); sill.castShadow = true; grp.add(sill);
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(win.w, win.h), glassMat);
+  grp.add(glass);
+  if (glow) {
+    const g = new THREE.Mesh(new THREE.PlaneGeometry(win.w, win.h), windowGlowMat);
+    g.position.z = 0.07; grp.add(g);
+  }
+  return grp;
+}
+
+/* 窗外远景：四种主题画布（城堡/雪山/湖/火车），随昼夜天气重绘；
+   前景再放低模山、树与主题物，移动时有视差，不是平面贴纸 */
+const SCENIC_THEMES = ['castle', 'mountains', 'lake', 'train'];
+const scenicCanvases = {}, scenicTextures = {}, scenicMats = {};
+for (const theme of SCENIC_THEMES) {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 288;
+  scenicCanvases[theme] = cv;
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  scenicTextures[theme] = tex;
+  scenicMats[theme] = new THREE.MeshBasicMaterial({ map: tex, fog: false });
+}
+const cssCol = c => '#' + c.getHexString();
+function drawScenic(theme) {
+  const g = scenicCanvases[theme].getContext('2d');
+  const pal = envPalette();
+  const d = envCur.day, tw = envCur.twilight, cl = envCur.cloud;
+  let seed = theme.length * 977 + 13;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const sky = g.createLinearGradient(0, 0, 0, 288);
+  sky.addColorStop(0, cssCol(pal.skyTop)); sky.addColorStop(1, cssCol(pal.skyBottom));
+  g.fillStyle = sky; g.fillRect(0, 0, 512, 288);
+  // 星星（夜里、云少时）
+  const starA = (1 - d) * (1 - cl * 0.85);
+  if (starA > 0.03) {
+    g.fillStyle = 'rgba(255,255,255,' + (0.9 * starA).toFixed(2) + ')';
+    for (let i = 0; i < 90; i++) g.fillRect(rnd() * 512, rnd() * 150, 2, 2);
+  }
+  // 太阳 / 月亮：位置随日出→日落进度走弧线
+  const sx = 60 + envCur.solar * 392, sy = 150 - Math.sin(Math.max(0, Math.min(1, envCur.solar)) * Math.PI) * 105;
+  if (d > 0.04 || tw > 0.1) {
+    g.globalAlpha = Math.min(1, d + tw) * (1 - cl * 0.75);
+    g.fillStyle = tw > 0.4 ? '#ffb36b' : '#fff3b0';
+    g.beginPath(); g.arc(sx, sy, 21, 0, 7); g.fill();
+    g.globalAlpha *= 0.35; g.beginPath(); g.arc(sx, sy, 34, 0, 7); g.fill();
+    g.globalAlpha = 1;
+  }
+  if (d < 0.55) {
+    g.globalAlpha = (0.55 - d) * 1.8 * (1 - cl * 0.7);
+    g.fillStyle = '#eef3ff'; g.beginPath(); g.arc(420, 52, 17, 0, 7); g.fill();
+    g.fillStyle = cssCol(pal.skyTop); g.beginPath(); g.arc(429, 46, 14, 0, 7); g.fill();
+    g.globalAlpha = 1;
+  }
+  // 云层
+  if (cl > 0.08) {
+    g.fillStyle = 'rgba(' + (d > 0.5 ? '245,248,252' : '70,84,104') + ',' + (0.25 + cl * 0.55).toFixed(2) + ')';
+    for (let i = 0; i < 7; i++) {
+      const cx = rnd() * 512, cy = 22 + rnd() * 62, r = 26 + rnd() * 40;
+      g.beginPath(); g.ellipse(cx, cy, r * 1.7, r * 0.5, 0, 0, 7); g.fill();
+    }
+  }
+  // 远山 + 雪帽
+  const mCol = mixCol(0x16263f, 0x6b7f99, d).lerp(new THREE.Color(0x8a6a7a), tw * 0.4);
+  const peaks = [[-20, 205, 90, 92], [80, 200, 150, 70], [185, 208, 255, 96], [300, 198, 355, 66], [400, 205, 465, 88], [480, 200, 545, 72]];
+  g.fillStyle = cssCol(mCol);
+  for (const [x0, y0, px, py] of peaks) {
+    g.beginPath(); g.moveTo(x0, y0); g.lineTo(px, py); g.lineTo(px + (px - x0), y0); g.closePath(); g.fill();
+    g.fillStyle = d > 0.25 ? '#ffffff' : '#b9c9de';
+    g.beginPath(); g.moveTo(px - 13, py + 24); g.lineTo(px, py); g.lineTo(px + 13, py + 24); g.lineTo(px + 4, py + 17); g.lineTo(px - 4, py + 21); g.closePath(); g.fill();
+    g.fillStyle = cssCol(mCol);
+  }
+  // 地面
+  const gCol = mixCol(0x14301f, 0x5da83a, d).lerp(new THREE.Color(0x7a5a3a), tw * 0.35);
+  g.fillStyle = cssCol(gCol); g.fillRect(0, 205, 512, 83);
+  const litA = Math.max(0, 0.85 - d); // 夜里亮窗的强度
+  if (theme === 'castle') {
+    const cCol = mixCol(0x2c3448, 0x9a8f7d, d);
+    g.fillStyle = cssCol(cCol);
+    g.fillRect(196, 128, 120, 80);
+    for (const [tx, th] of [[182, 118], [318, 132], [246, 150]]) {
+      g.fillRect(tx, 208 - th, 30, th);
+      g.fillStyle = cssCol(mixCol(0x1c2a44, 0x3a4a6b, d));
+      g.beginPath(); g.moveTo(tx - 5, 208 - th); g.lineTo(tx + 15, 208 - th - 34); g.lineTo(tx + 35, 208 - th); g.closePath(); g.fill();
+      g.fillStyle = cssCol(cCol);
+    }
+    g.fillStyle = 'rgba(255,205,110,' + (0.25 + litA).toFixed(2) + ')';
+    for (let i = 0; i < 12; i++) g.fillRect(208 + (i % 4) * 27, 142 + Math.floor(i / 4) * 22, 9, 12);
+  } else if (theme === 'lake') {
+    const wCol = mixCol(0x12283f, 0x4a8ac2, d).lerp(new THREE.Color(0xd97a4e), tw * 0.45);
+    g.fillStyle = cssCol(wCol); g.fillRect(0, 212, 512, 76);
+    g.fillStyle = 'rgba(255,255,255,' + (0.12 + d * 0.25).toFixed(2) + ')';
+    for (let i = 0; i < 26; i++) g.fillRect(rnd() * 500, 220 + rnd() * 58, 14 + rnd() * 30, 2);
+    g.fillStyle = cssCol(mixCol(0x2c2016, 0x7d5f38, d));
+    for (let i = 0; i < 6; i++) g.fillRect(56 + i * 22, 232, 18, 6); // 小码头
+    g.fillRect(120, 244, 52, 10); g.beginPath(); g.moveTo(172, 244); g.lineTo(190, 249); g.lineTo(172, 254); g.closePath(); g.fill(); // 小船
+  } else if (theme === 'train') {
+    g.fillStyle = cssCol(mixCol(0x2c3038, 0x8a8578, d));
+    g.fillRect(0, 168, 512, 12);
+    for (let x = 24; x < 512; x += 72) g.fillRect(x, 180, 16, 42);
+    g.strokeStyle = cssCol(mixCol(0x2c3038, 0x7d7869, d)); g.lineWidth = 7;
+    for (let x = 60; x < 512; x += 72) { g.beginPath(); g.arc(x, 222, 30, Math.PI, 0); g.stroke(); }
+    const tx = 90 + ((Date.now() / 90) % 340);
+    g.fillStyle = '#1c1c22'; g.fillRect(tx, 138, 62, 30); g.fillRect(tx + 6, 118, 22, 22);
+    g.fillStyle = '#a31616'; g.fillRect(tx, 160, 62, 7);
+    for (let i = 0; i < 3; i++) {
+      g.fillStyle = i === 2 ? '#5a2a1a' : '#7a1f1f';
+      g.fillRect(tx - 58 - i * 58, 140, 52, 28);
+      g.fillStyle = 'rgba(255,215,106,' + (0.35 + litA).toFixed(2) + ')';
+      for (let k = 0; k < 3; k++) g.fillRect(tx - 50 - i * 58 + k * 16, 147, 10, 11);
+    }
+    g.fillStyle = 'rgba(255,233,168,' + (0.4 + litA).toFixed(2) + ')';
+    g.beginPath(); g.arc(tx + 65, 152, 5, 0, 7); g.fill();
+    g.fillStyle = 'rgba(255,240,225,.55)';
+    for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(tx + 52 + i * 4, 112 - i * 13, 6 + i * 3.5, 0, 7); g.fill(); }
+  } else { // mountains：近景松林
+    const tCol = mixCol(0x0e2a1a, 0x2e7d32, d);
+    g.fillStyle = cssCol(tCol);
+    for (let i = 0; i < 16; i++) {
+      const tx = 8 + i * 32 + rnd() * 10, th = 44 + rnd() * 34;
+      g.beginPath(); g.moveTo(tx, 252 - th); g.lineTo(tx - 13, 252); g.lineTo(tx + 13, 252); g.closePath(); g.fill();
+    }
+  }
+  // 前景树影
+  const fCol = mixCol(0x0a2013, 0x2e6a2e, d);
+  g.fillStyle = cssCol(fCol);
+  for (const tx of [26, 486]) {
+    g.beginPath(); g.moveTo(tx, 150); g.lineTo(tx - 24, 258); g.lineTo(tx + 24, 258); g.closePath(); g.fill();
+    g.fillRect(tx - 4, 252, 8, 30);
+  }
+  // 雨 / 雪 / 雾
+  if (envCur.rain > 0.03) {
+    g.strokeStyle = 'rgba(190,215,240,' + (envCur.rain * 0.75).toFixed(2) + ')'; g.lineWidth = 1.6;
+    for (let i = 0; i < 110; i++) {
+      const x = rnd() * 512, y = rnd() * 288;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x - 4, y + 15); g.stroke();
+    }
+  }
+  if (envCur.snow > 0.03) {
+    g.fillStyle = 'rgba(255,255,255,' + (envCur.snow * 0.95).toFixed(2) + ')';
+    for (let i = 0; i < 130; i++) { g.beginPath(); g.arc(rnd() * 512, rnd() * 288, 1.6 + rnd() * 2, 0, 7); g.fill(); }
+  }
+  if (envCur.fog > 0.03) {
+    g.fillStyle = 'rgba(205,218,228,' + (envCur.fog * 0.62).toFixed(2) + ')';
+    g.fillRect(0, 60, 512, 228);
+  }
+}
+function drawScenicTextures() {
+  for (const theme of SCENIC_THEMES) { drawScenic(theme); scenicTextures[theme].needsUpdate = true; }
+}
+// 窗外分层风景：本地 +Z 朝室内，风景在 -Z；win 为窗洞规格（定地面高度）
+function makeWindowView(theme, win) {
+  const grp = new THREE.Group();
+  const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(13, 7.4), scenicMats[theme]);
+  backdrop.position.set(0, 0.4, -6.8); grp.add(backdrop);
+  const gnd = new THREE.Mesh(new THREE.PlaneGeometry(13, 6.8), scenicGroundMat);
+  gnd.rotation.x = -Math.PI / 2; gnd.position.set(0, -win.y + 0.02, -3.4); grp.add(gnd);
+  const floorY = -win.y;
+  const cone = (x, z, r, h, material) => {
+    const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), material);
+    m.position.set(x, floorY + h / 2 - 0.1, z); grp.add(m); return m;
+  };
+  cone(-3.4, -4.8, 1.9, 3.6, scenicSilhouetteMat); // 前景山
+  cone(3.8, -5.2, 1.5, 2.8, scenicSilhouetteMat);
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.9, 6), windowFrameMat);
+  trunk.position.set(2.5, floorY + 0.45, -2.6); grp.add(trunk);
+  cone(2.5, -2.6, 0.75, 2.0, scenicTreeMat); // 近景松树
+  if (theme === 'castle') {
+    for (const [tx, th] of [[-1.5, 2.6], [0.1, 3.4]]) {
+      const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, th, 8), scenicCastleMat);
+      tower.position.set(tx, floorY + th / 2, -4.4); grp.add(tower);
+      cone(tx, -4.4, 0.62, 1.1, scenicSilhouetteMat).position.y = floorY + th + 0.5;
+      const w = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.3, 0.06), windowTrimMat);
+      w.position.set(tx, floorY + th * 0.62, -3.95); grp.add(w);
+    }
+  } else if (theme === 'lake') {
+    const lake = new THREE.Mesh(new THREE.CircleGeometry(2.6, 24), scenicLakeMat);
+    lake.rotation.x = -Math.PI / 2; lake.scale.set(1.5, 0.62, 1);
+    lake.position.set(-0.6, floorY + 0.05, -3.9); grp.add(lake);
+  } else if (theme === 'train') {
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(9, 0.22, 0.9), scenicCastleMat);
+    deck.position.set(0, floorY + 1.35, -4.6); grp.add(deck);
+    for (const px of [-3.4, 0, 3.4]) {
+      const pier = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.35, 0.7), scenicCastleMat);
+      pier.position.set(px, floorY + 0.67, -4.6); grp.add(pier);
+    }
+    const loco = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.75, 0.7), mat(0x1c1c22));
+    loco.position.set(0.9, floorY + 1.85, -4.6); grp.add(loco);
+    const car = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.7, 0.7), mat(0x7a1f1f));
+    car.position.set(-0.9, floorY + 1.82, -4.6); grp.add(car);
+    for (const wx of [-1.35, -0.9, -0.45]) {
+      const w = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.3, 0.05), windowTrimMat);
+      w.position.set(wx, floorY + 1.9, -4.22); grp.add(w);
+    }
+  }
+  return grp;
+}
 
 /* 地面 / 广场 / 小路 */
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), mat(0x5da83a));
@@ -310,19 +622,30 @@ function makeSignTexture(app) {
 }
 function buildHouse(h, x) {
   const z = -28, grp = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(10, 4.5, 7), mat(h.body));
-  body.position.y = 2.25; body.castShadow = true; body.receiveShadow = true; grp.add(body);
+  // 四面墙真开窗洞：正面两扇（门两侧），其余三面各一扇居中；
+  // 窗洞后是室内暖光体，白天是深色玻璃感，夜里整屋透暖光
+  const innerGlow = new THREE.Mesh(new THREE.BoxGeometry(9.3, 4.2, 6.3), houseInteriorMat);
+  innerGlow.position.y = 2.25; grp.add(innerGlow);
+  const wallMat = mat(h.body);
+  const frontWin = [{ x: -3.2, y: 2.5, w: 1.4, h: 1.4 }, { x: 3.2, y: 2.5, w: 1.4, h: 1.4 }];
+  const front = wallPanel(10, 4.5, 0.25, frontWin, wallMat);
+  front.position.z = 3.375; grp.add(front);
+  for (const win of frontWin) { const a = windowAssembly(win, exteriorGlassMat, false); a.position.z = 3.375; grp.add(a); }
+  const backWin = [{ x: 0, y: 2.5, w: 1.6, h: 1.6 }];
+  const back = wallPanel(10, 4.5, 0.25, backWin, wallMat);
+  back.position.z = -3.375; back.rotation.y = Math.PI; grp.add(back);
+  for (const win of backWin) { const a = windowAssembly(win, exteriorGlassMat, false); a.position.set(-win.x, win.y, -3.375); a.rotation.y = Math.PI; grp.add(a); }
+  const sideWin = [{ x: 0, y: 2.5, w: 1.6, h: 1.6 }];
+  const west = wallPanel(7, 4.5, 0.25, sideWin, wallMat);
+  west.position.x = -4.875; west.rotation.y = -Math.PI / 2; grp.add(west);
+  { const a = windowAssembly(sideWin[0], exteriorGlassMat, false); a.position.set(-4.875, sideWin[0].y, 0); a.rotation.y = -Math.PI / 2; grp.add(a); }
+  const east = wallPanel(7, 4.5, 0.25, sideWin, wallMat);
+  east.position.x = 4.875; east.rotation.y = Math.PI / 2; grp.add(east);
+  { const a = windowAssembly(sideWin[0], exteriorGlassMat, false); a.position.set(4.875, sideWin[0].y, 0); a.rotation.y = Math.PI / 2; grp.add(a); }
   const roof = new THREE.Mesh(new THREE.ConeGeometry(7.4, 3.5, 4), mat(h.roof));
   roof.rotation.y = Math.PI / 4; roof.position.y = 6.25; roof.castShadow = true; grp.add(roof);
   const door = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.8, 0.25), mat(h.door));
   door.position.set(0, 1.4, 3.6); grp.add(door);
-  // 黄昏窗：暖光窗格 + 深色木窗框（旧淡蓝玻璃在黄昏里不成立）
-  for (const wx of [-3.2, 3.2]) {
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.7, 0.1), mat(0x5a3a1e));
-    frame.position.set(wx, 2.5, 3.53); grp.add(frame);
-    const win = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.4, 0.15), new THREE.MeshBasicMaterial({ color: 0xffc46b }));
-    win.position.set(wx, 2.5, 3.58); grp.add(win);
-  }
   const signMat = new THREE.MeshBasicMaterial({ map: makeSignTexture(h), side: THREE.DoubleSide });
   signMats.push({ app: h, mat: signMat });
   const board = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 3.2), signMat);
@@ -369,9 +692,10 @@ for (const [lx, lz] of [[5.2, 8], [-5.2, 0], [5.2, -8], [-5.2, -16], [5.2, -24]]
   cap.position.set(lx, 3.6, lz); cap.rotation.y = Math.PI / 4; scene.add(cap);
   if (lz === 8 || lz === -8 || lz === -24) lampLightPos.push([lx, lz]);
 }
+const lampLights = [];
 for (const [lx, lz] of lampLightPos) {
   const pl = new THREE.PointLight(0xffb45e, 20, 18, 2);
-  pl.position.set(lx, 3.1, lz); scene.add(pl);
+  pl.position.set(lx, 3.1, lz); scene.add(pl); lampLights.push(pl);
 }
 
 /* 树 / 石头：避开房子街和广场 */
@@ -685,6 +1009,7 @@ function enterRoom(kind) {
   const r = ROOMS[kind];
   player.set(r.cx, EYE, r.cz + 5);
   yaw = 0; pitch = 0; teleportGrace = 1.2;
+  roomLight.intensity = 20 + (1 - envCur.day) * 52 + envCur.twilight * 14;
   hidePrompt();
 }
 function exitRoom() {
@@ -735,18 +1060,28 @@ function interactables() {
   ];
 }
 
-function buildRoom(cx, cz, w, d, floorC, wallC) {
+/* 室内四墙各一扇真窗：窗洞位置逐墙避开海报/电视/挂轴/工作台与门口，
+   避不开的用高窗或窄窗。win.offset 为沿墙偏移（北/南墙为 dx，西/东墙为 dz），
+   theme 决定窗外风景。墙组本地 +Z 朝室内，风景在墙外 -Z。 */
+function buildRoom(cx, cz, w, d, floorC, wallC, wins) {
   const floor = new THREE.Mesh(new THREE.BoxGeometry(w, 0.2, d), mat(floorC));
   floor.position.set(cx, -0.1, cz); scene.add(floor);
-  const h = 6, t = 0.3;
-  const wall = (ww, xx, zz, ry) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(ww, h, t), mat(wallC));
-    m.position.set(xx, h / 2, zz); m.rotation.y = ry; scene.add(m);
+  const h = 6, t = 0.3, wallMat = mat(wallC);
+  const mkWall = (length, spec, px, pz, ry, localOffset) => {
+    const win = { x: localOffset, y: spec.y || 3.35, w: spec.w || 2.6, h: spec.h || 2.3 };
+    const grp = new THREE.Group();
+    grp.add(wallPanel(length, h, t, [win], wallMat));
+    grp.add(windowAssembly(win, interiorGlassMat, true));
+    const view = makeWindowView(spec.theme, win);
+    view.position.set(win.x, win.y, 0);
+    grp.add(view);
+    grp.position.set(px, 0, pz); grp.rotation.y = ry;
+    scene.add(grp);
   };
-  wall(w, cx, cz - d / 2, 0);
-  wall(w, cx, cz + d / 2, 0);
-  wall(d, cx - w / 2, cz, Math.PI / 2);
-  wall(d, cx + w / 2, cz, Math.PI / 2);
+  mkWall(w, wins.north, cx, cz - d / 2, 0, wins.north.offset);              // 北墙，+Z 朝室内
+  mkWall(w, wins.south, cx, cz + d / 2, Math.PI, -wins.south.offset);       // 南墙（门所在墙）
+  mkWall(d, wins.west, cx - w / 2, cz, Math.PI / 2, -wins.west.offset);     // 西墙
+  mkWall(d, wins.east, cx + w / 2, cz, -Math.PI / 2, wins.east.offset);     // 东墙
   const ceil = new THREE.Mesh(new THREE.BoxGeometry(w, 0.2, d), mat(wallC));
   ceil.position.set(cx, h + 0.1, cz); scene.add(ceil);
   const door = new THREE.Mesh(new THREE.BoxGeometry(2, 3, 0.2), mat(0x3a2c1c));
@@ -1009,7 +1344,13 @@ function makePosterArt(appIdx) {
 }
 
 // ---- 游戏屋室内：落地电视 + 沙发 + 茶几 + 4 张小游戏海报 ----
-buildRoom(500, 0, 22, 16, 0x6b4a2f, 0x2a2f45);
+// 窗位：北墙偏东避开电视，南墙偏东避开门，西墙窄窗卡在海报间隙，东墙靠南端空位
+buildRoom(500, 0, 22, 16, 0x6b4a2f, 0x2a2f45, {
+  north: { offset: 7.8, theme: 'castle' },
+  south: { offset: 6.8, theme: 'lake' },
+  west: { offset: 3.0, w: 1.8, theme: 'mountains' },
+  east: { offset: 5.4, w: 2.0, theme: 'train' },
+});
 // 落地电视：黑色边框 + 中柱 + 落地底座（原矮柜换掉）
 const tvFrame = new THREE.Mesh(new THREE.BoxGeometry(6.8, 4.0, 0.18), mat(0x0a0a0a));
 tvFrame.position.set(500, 2.5, -7.65); scene.add(tvFrame);
@@ -1073,7 +1414,13 @@ for (const p of gamePosters) {
 
 // ---- 道馆室内细化：榻榻米拼缝 + 木桩 + 沙袋 + 礼字挂轴 ----
 // ---- 道馆室内：榻榻米 + 两张矮桌 + “道”字挂轴 ----
-buildRoom(560, 0, 22, 16, 0xd9cfa8, 0xe8e0cc);
+// 窗位：北墙偏东避开“道/礼”挂轴，南墙偏西避开门，东西墙靠南端避开海报
+buildRoom(560, 0, 22, 16, 0xd9cfa8, 0xe8e0cc, {
+  north: { offset: 6.8, theme: 'castle' },
+  south: { offset: -6.8, theme: 'mountains' },
+  west: { offset: 3.8, theme: 'lake' },
+  east: { offset: 3.8, theme: 'train' },
+});
 // 榻榻米拼缝：地面上压一层细线格（8 列 × 4 行），不改碰撞与互动
 for (const sx of [551.75, 554.5, 557.25, 560, 562.75, 565.5, 568.25]) {
   const seam = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.03, 16), mat(0xa89868));
@@ -1139,7 +1486,13 @@ const scroll2 = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 3.9), new THREE.Mesh
 scroll2.position.set(554.5, 3.0, -7.8); scene.add(scroll2);
 
 // ---- 琴房室内：三角琴 + 琴凳 ----
-buildRoom(620, 0, 22, 16, 0x8a6a4a, 0xf3ead8);
+// 窗位：北墙偏西，南墙偏东避开门，西墙靠南，东墙靠南端避开海报
+buildRoom(620, 0, 22, 16, 0x8a6a4a, 0xf3ead8, {
+  north: { offset: -6.8, theme: 'lake' },
+  south: { offset: 6.8, theme: 'mountains' },
+  west: { offset: 3.8, theme: 'castle' },
+  east: { offset: 4.9, w: 2.2, theme: 'train' },
+});
 const pRug = new THREE.Mesh(new THREE.PlaneGeometry(8, 7), mat(0x7a1f1f));
 pRug.rotation.x = -Math.PI / 2; pRug.position.set(620, 0.06, -2); scene.add(pRug);
 // 三角琴 v2：弯边琴身（挤出造型）+ 支起的琴盖 + 独立琴键 + 谱架
@@ -1229,7 +1582,14 @@ for (const bx of [-0.9, 0.9]) {
 }
 
 // ---- 工具屋室内：工作台 + 雪板架 + 海天雪线海报 ----
-buildRoom(680, 0, 22, 16, 0x4a5a6a, 0xeef2f5);
+// 窗位：北墙高窗卡在两张海报之间、工作台上方；南墙偏东避开门；
+// 西墙靠南端避开海报与雪板架，东墙靠南端避开两张海报
+buildRoom(680, 0, 22, 16, 0x4a5a6a, 0xeef2f5, {
+  north: { offset: 0, y: 4.25, w: 2.8, h: 1.7, theme: 'train' },
+  south: { offset: 6.8, theme: 'lake' },
+  west: { offset: 6.1, w: 1.9, theme: 'mountains' },
+  east: { offset: 6.1, w: 1.9, theme: 'castle' },
+});
 const tRug = new THREE.Mesh(new THREE.PlaneGeometry(8, 5), mat(0x2a9d8f));
 tRug.rotation.x = -Math.PI / 2; tRug.position.set(680, 0.06, -1); scene.add(tRug);
 // 工作台：北墙边，台面 + 四腿 + 雪蜡块 + 刮板
@@ -1301,6 +1661,393 @@ for (const [bz, c] of [[-2, 0x22d3ee], [0.5, 0xff6b35]]) {
   signMats.push({ mat: pMat, redraw: () => makePosterArt(12) });
   const poster = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 3.4), pMat);
   poster.position.set(688, 3, pz + 0.28); scene.add(poster);
+}
+
+/* ============ 天气 + 昼夜环境系统 ============
+   天气：浏览器定位（点按钮才请求；有缓存位置则自动用）+ Open-Meteo 免费 API；
+   定位被拒/失败回退 Burnaby。自动昼夜按定位经纬度在 Open-Meteo 取到的
+   当天 sunrise/sunset 判定（缓存位置同样取该地日出日落），API 不通时用
+   本地天文公式按同一经纬度计算兜底。手动白天/夜晚保留。 */
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} },
+};
+const FALLBACK_LOC = { lat: 49.2488, lon: -122.9805, label: 'Burnaby', source: 'fallback' };
+let currentLoc = store.get('axismotion-weather-location') || { ...FALLBACK_LOC };
+let dayNightMode = localStorage.getItem('axismotion-daynight-mode') || 'auto';
+if (!['auto', 'day', 'night'].includes(dayNightMode)) dayNightMode = 'auto';
+const weatherState = { code: null, temp: null, sunrise: null, sunset: null, updatedAt: 0, loading: true };
+
+// 星空 / 月亮 / 太阳 / 云层
+const starGeo = new THREE.BufferGeometry();
+{
+  const pos = new Float32Array(700 * 3);
+  let s = 31; const srnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 700; i++) {
+    const a = srnd() * Math.PI * 2, e = 0.12 + srnd() * 1.35, r = 175;
+    pos[i * 3] = Math.cos(a) * Math.cos(e) * r;
+    pos[i * 3 + 1] = Math.sin(e) * r;
+    pos[i * 3 + 2] = Math.sin(a) * Math.cos(e) * r;
+  }
+  starGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+}
+const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 1.7, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false });
+const stars = new THREE.Points(starGeo, starMat); scene.add(stars);
+const moonMat = new THREE.MeshBasicMaterial({ color: 0xeef3ff, transparent: true, opacity: 0, fog: false });
+const moon = new THREE.Mesh(new THREE.SphereGeometry(6, 16, 16), moonMat); scene.add(moon);
+const sunDiscMat = new THREE.MeshBasicMaterial({ color: 0xfff3b0, transparent: true, opacity: 0, fog: false });
+const sunDisc = new THREE.Mesh(new THREE.SphereGeometry(7, 16, 16), sunDiscMat); scene.add(sunDisc);
+const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0, fog: false });
+const cloudGroup = new THREE.Group();
+{
+  let s = 97; const crnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 6; i++) {
+    const cx = -95 + i * 38 + crnd() * 16, cz = -80 + crnd() * 130, cy = 56 + crnd() * 16;
+    for (let k = 0; k < 3; k++) {
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(6 + crnd() * 5, 10, 8), cloudMat);
+      puff.scale.y = 0.38;
+      puff.position.set(cx + (k - 1) * 8, cy + crnd() * 2, cz + (crnd() - 0.5) * 8);
+      cloudGroup.add(puff);
+    }
+  }
+}
+scene.add(cloudGroup);
+
+// 雨（线段雨丝，420 条封顶）/ 雪（650 点封顶），跟随玩家，室内隐藏
+const RAIN_N = 420, SNOW_N = 650;
+const rainPos = new Float32Array(RAIN_N * 6), rainDrops = [];
+for (let i = 0; i < RAIN_N; i++) rainDrops.push({ x: (Math.random() - 0.5) * 84, y: Math.random() * 42, z: (Math.random() - 0.5) * 84, v: 26 + Math.random() * 12 });
+const rainGeo = new THREE.BufferGeometry();
+rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+const rainMat = new THREE.LineBasicMaterial({ color: 0xaecfe8, transparent: true, opacity: 0 });
+const rainLines = new THREE.LineSegments(rainGeo, rainMat); rainLines.frustumCulled = false; scene.add(rainLines);
+const snowPos = new Float32Array(SNOW_N * 3), snowFlakes = [];
+for (let i = 0; i < SNOW_N; i++) snowFlakes.push({ x: (Math.random() - 0.5) * 84, y: Math.random() * 42, z: (Math.random() - 0.5) * 84, v: 2.2 + Math.random() * 2.4, ph: Math.random() * 7 });
+const snowGeo = new THREE.BufferGeometry();
+snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+const snowCanvas = document.createElement('canvas'); snowCanvas.width = snowCanvas.height = 32;
+{
+  const g = snowCanvas.getContext('2d');
+  const grad = g.createRadialGradient(16, 16, 2, 16, 16, 15);
+  grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 32, 32);
+}
+const snowMat = new THREE.PointsMaterial({ size: 0.34, map: new THREE.CanvasTexture(snowCanvas), transparent: true, opacity: 0, depthWrite: false });
+const snowPoints = new THREE.Points(snowGeo, snowMat); snowPoints.frustumCulled = false; scene.add(snowPoints);
+// 室内暖光：一盏点光源跟随当前房间，夜里点亮，窗户透光靠它+暖光层
+const roomLight = new THREE.PointLight(0xffbe6b, 0, 36, 1.5);
+scene.add(roomLight);
+
+// WMO 天气码 → 界面文案 + 效果强度
+function weatherInfo(code) {
+  const W = (icon, zh, en, cloud, rain, snow, fog) => ({ icon, zh, en, cloud, rain, snow, fog });
+  if (code === 0) return W('☀️', '晴', 'Clear', 0.05, 0, 0, 0);
+  if (code === 1) return W('🌤️', '晴间多云', 'Mainly clear', 0.2, 0, 0, 0);
+  if (code === 2) return W('⛅', '多云', 'Partly cloudy', 0.48, 0, 0, 0);
+  if (code === 3) return W('☁️', '阴', 'Overcast', 0.9, 0, 0, 0.08);
+  if (code === 45 || code === 48) return W('🌫️', '雾', 'Fog', 0.85, 0, 0, 0.92);
+  if ([51, 53, 55, 56, 57].includes(code)) return W('🌦️', '毛毛雨', 'Drizzle', 0.85, 0.38, 0, 0.15);
+  if (code === 61) return W('🌧️', '小雨', 'Light rain', 0.88, 0.55, 0, 0.12);
+  if (code === 63 || code === 66 || code === 67) return W('🌧️', '中雨', 'Rain', 0.92, 0.78, 0, 0.18);
+  if (code === 65) return W('🌧️', '大雨', 'Heavy rain', 0.96, 1, 0, 0.25);
+  if (code === 71 || code === 77) return W('🌨️', '小雪', 'Light snow', 0.85, 0, 0.52, 0.15);
+  if (code === 73) return W('🌨️', '中雪', 'Snow', 0.9, 0, 0.78, 0.22);
+  if (code === 75) return W('❄️', '大雪', 'Heavy snow', 0.95, 0, 1, 0.3);
+  if ([80, 81, 82].includes(code)) return W('🌦️', '阵雨', 'Showers', 0.8, 0.72, 0, 0.12);
+  if (code === 85 || code === 86) return W('🌨️', '阵雪', 'Snow showers', 0.85, 0, 0.8, 0.18);
+  if (code === 95) return W('⛈️', '雷阵雨', 'Thunderstorm', 1, 0.92, 0, 0.2);
+  if (code === 96 || code === 99) return W('⛈️', '雷雨冰雹', 'Thunderstorm, hail', 1, 0.88, 0, 0.2);
+  return W('🌡️', '天气', 'Weather', 0.4, 0, 0, 0);
+}
+// 本地天文兜底：按经纬度算日出/日落（UTC 毫秒），API 不通时用。
+// 相邻三天各算一对（日落可能落在次日 UTC），选包含当前时刻、或离它最近的一对。
+function calcSunTimes(lat, lon, date) {
+  date = date || new Date();
+  const rad = Math.PI / 180, dayMs = 86400000;
+  const lngHour = lon / 15;
+  const calcDay = base => {
+    const y = new Date(base).getUTCFullYear();
+    const doy = Math.floor((base - Date.UTC(y, 0, 0)) / dayMs);
+    const calc = isSunrise => {
+      const t = doy + ((isSunrise ? 6 : 18) - lngHour) / 24;
+      const M = 0.9856 * t - 3.289;
+      let L = M + 1.916 * Math.sin(M * rad) + 0.020 * Math.sin(2 * M * rad) + 282.634;
+      L = ((L % 360) + 360) % 360;
+      let RA = Math.atan(0.91764 * Math.tan(L * rad)) / rad;
+      RA = ((RA % 360) + 360) % 360;
+      RA += Math.floor(L / 90) * 90 - Math.floor(RA / 90) * 90;
+      RA /= 15;
+      const sinDec = 0.39782 * Math.sin(L * rad), cosDec = Math.cos(Math.asin(sinDec));
+      const cosH = (Math.cos(90.833 * rad) - sinDec * Math.sin(lat * rad)) / (cosDec * Math.cos(lat * rad));
+      if (cosH > 1 || cosH < -1) return null;
+      let H = isSunrise ? 360 - Math.acos(cosH) / rad : Math.acos(cosH) / rad;
+      H /= 15;
+      let UT = H + RA - 0.06571 * t - 6.622 - lngHour;
+      UT = ((UT % 24) + 24) % 24;
+      return base + UT * 3600000;
+    };
+    const sunrise = calc(true);
+    let sunset = calc(false);
+    if (sunrise && sunset && sunset <= sunrise) sunset += dayMs;
+    return { sunrise, sunset };
+  };
+  const base = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+  const now = date.getTime();
+  let best = null, bestDist = Infinity;
+  for (const off of [-1, 0, 1]) {
+    const pair = calcDay(base + off * dayMs);
+    if (!pair.sunrise || !pair.sunset) continue;
+    const dist = now < pair.sunrise ? pair.sunrise - now
+      : now > pair.sunset ? now - pair.sunset : 0;
+    if (dist < bestDist) { bestDist = dist; best = pair; }
+  }
+  return best || { sunrise: null, sunset: null };
+}
+// 自动档：按定位地日出/日落，日出/日落前后各 50 分钟平滑过渡（黎明/黄昏）
+function solarState(now) {
+  const sr = weatherState.sunrise, ss = weatherState.sunset;
+  if (!sr || !ss || ss <= sr) return { day: 0.35, twilight: 0.65, solar: 0.82 };
+  const win = 50 * 60000;
+  let day;
+  if (now < sr + win && now < (sr + ss) / 2) day = Math.max(0, Math.min(1, (now - (sr - win)) / (2 * win)));
+  else if (now > ss - win) day = Math.max(0, Math.min(1, 1 - (now - (ss - win)) / (2 * win)));
+  else day = 1;
+  return {
+    day,
+    twilight: Math.max(0, 1 - Math.abs(day * 2 - 1)),
+    solar: Math.max(0, Math.min(1, (now - sr) / (ss - sr))),
+  };
+}
+function computeEnvTarget() {
+  const info = weatherState.code == null
+    ? { cloud: 0.2, rain: 0, snow: 0, fog: 0 } : weatherInfo(weatherState.code);
+  envTarget.cloud = info.cloud; envTarget.rain = info.rain;
+  envTarget.snow = info.snow; envTarget.fog = info.fog;
+  if (dayNightMode === 'day') { envTarget.day = 1; envTarget.twilight = 0; envTarget.solar = 0.62; }
+  else if (dayNightMode === 'night') { envTarget.day = 0; envTarget.twilight = 0; envTarget.solar = 0.5; }
+  else Object.assign(envTarget, solarState(Date.now()));
+}
+function renderWeatherBadge() {
+  const badge = document.getElementById('weatherBadge');
+  if (!badge) return;
+  const t = T[lang];
+  if (weatherState.loading && weatherState.code == null) { badge.textContent = '🌡️ ' + t.weatherLoading; return; }
+  const place = currentLoc.label || '';
+  const suffix = currentLoc.source === 'fallback' ? '（' + t.defaultPlace + '）' : '';
+  if (weatherState.code == null) {
+    badge.textContent = '🌡️ ' + (place || '—') + suffix;
+    return;
+  }
+  const info = weatherInfo(weatherState.code);
+  const temp = weatherState.temp == null ? '' : ' ' + Math.round(weatherState.temp) + '°C';
+  badge.textContent = info.icon + ' ' + (lang === 'zh' ? info.zh : info.en) + temp +
+    (place ? ' · ' + place : '') + suffix;
+}
+function applyWeatherData(data, loc) {
+  weatherState.code = data.code; weatherState.temp = data.temp;
+  weatherState.sunrise = data.sunrise; weatherState.sunset = data.sunset;
+  weatherState.updatedAt = data.fetchedAt; weatherState.loading = false;
+  const now = Date.now();
+  if (!weatherState.sunrise || !weatherState.sunset ||
+      now > weatherState.sunset + 12 * 3600000 || now < weatherState.sunrise - 18 * 3600000) {
+    // 缓存的日出日落已过期：按同一经纬度本地重算
+    const calc = calcSunTimes(loc.lat, loc.lon);
+    weatherState.sunrise = calc.sunrise; weatherState.sunset = calc.sunset;
+  }
+  computeEnvTarget(); renderWeatherBadge();
+}
+async function fetchWeather(loc, force) {
+  const cache = store.get('axismotion-weather-cache');
+  const samePlace = cache && Math.abs(cache.lat - loc.lat) < 0.02 && Math.abs(cache.lon - loc.lon) < 0.02;
+  if (samePlace) applyWeatherData(cache, loc);
+  if (samePlace && !force && Date.now() - cache.fetchedAt < 30 * 60000) return;
+  weatherState.loading = weatherState.code == null;
+  renderWeatherBadge();
+  try {
+    const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + loc.lat.toFixed(4) +
+      '&longitude=' + loc.lon.toFixed(4) +
+      '&current=temperature_2m,weather_code&daily=sunrise,sunset&timezone=auto&forecast_days=2';
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('weather ' + res.status);
+    const j = await res.json();
+    const off = (j.utc_offset_seconds || 0) * 1000;
+    const parseLocal = s => s ? Date.parse(s + 'Z') - off : null;
+    // 取包含当前时刻的那一天（跨日界时用第二天兜底）
+    let sunrise = parseLocal(j.daily && j.daily.sunrise && j.daily.sunrise[0]);
+    let sunset = parseLocal(j.daily && j.daily.sunset && j.daily.sunset[0]);
+    if (sunset && Date.now() > sunset + 12 * 3600000 && j.daily.sunrise[1]) {
+      sunrise = parseLocal(j.daily.sunrise[1]); sunset = parseLocal(j.daily.sunset[1]);
+    }
+    const data = {
+      lat: loc.lat, lon: loc.lon, fetchedAt: Date.now(),
+      code: j.current ? j.current.weather_code : null,
+      temp: j.current ? j.current.temperature_2m : null,
+      sunrise, sunset,
+    };
+    store.set('axismotion-weather-cache', data);
+    applyWeatherData(data, loc);
+  } catch (e) {
+    // API 不通：天气效果保持现状，昼夜仍按定位经纬度本地算日出日落
+    weatherState.loading = false;
+    if (!weatherState.sunrise || !weatherState.sunset) {
+      const calc = calcSunTimes(loc.lat, loc.lon);
+      weatherState.sunrise = calc.sunrise; weatherState.sunset = calc.sunset;
+    }
+    computeEnvTarget(); renderWeatherBadge();
+  }
+  // 地名（免费反向地理编码，无 key；失败就只显示天气）
+  if (loc.source === 'gps' && !loc.label) {
+    try {
+      const res = await fetch('https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' +
+        loc.lat.toFixed(4) + '&longitude=' + loc.lon.toFixed(4) +
+        '&localityLanguage=' + (lang === 'zh' ? 'zh' : 'en'));
+      if (res.ok) {
+        const j = await res.json();
+        loc.label = j.city || j.locality || j.principalSubdivision || '';
+        if (loc.label) { store.set('axismotion-weather-location', loc); renderWeatherBadge(); }
+      }
+    } catch (e) { /* 地名拿不到不影响天气 */ }
+  }
+}
+function setDayNightMode(mode) {
+  dayNightMode = mode;
+  try { localStorage.setItem('axismotion-daynight-mode', mode); } catch (e) {}
+  for (const [id, m] of [['btnModeAuto', 'auto'], ['btnModeDay', 'day'], ['btnModeNight', 'night']]) {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('on', m === mode);
+  }
+  computeEnvTarget();
+}
+document.getElementById('btnModeAuto').addEventListener('click', () => setDayNightMode('auto'));
+document.getElementById('btnModeDay').addEventListener('click', () => setDayNightMode('day'));
+document.getElementById('btnModeNight').addEventListener('click', () => setDayNightMode('night'));
+document.getElementById('btnWeatherSync').addEventListener('click', () => {
+  const badge = document.getElementById('weatherBadge');
+  if (!navigator.geolocation) {
+    currentLoc = { ...FALLBACK_LOC }; fetchWeather(currentLoc, true); return;
+  }
+  badge.textContent = '📍 ' + T[lang].locating;
+  navigator.geolocation.getCurrentPosition(
+    pos => {
+      currentLoc = { lat: pos.coords.latitude, lon: pos.coords.longitude, label: '', source: 'gps' };
+      store.set('axismotion-weather-location', currentLoc);
+      fetchWeather(currentLoc, false);
+    },
+    () => {
+      // 定位被拒/失败：回退默认地点，界面小字标明
+      currentLoc = { ...FALLBACK_LOC };
+      store.del('axismotion-weather-location');
+      fetchWeather(currentLoc, true);
+    },
+    { timeout: 9000, maximumAge: 10 * 60000 }
+  );
+});
+setDayNightMode(dayNightMode);
+fetchWeather(currentLoc, false);
+setInterval(() => { fetchWeather(currentLoc, false); computeEnvTarget(); }, 5 * 60000);
+drawScenicTextures();
+
+let lastScenicDraw = 0, lastScenicKey = '';
+function updateEnvironment(dt, nowMs) {
+  computeEnvTarget();
+  const k = 1 - Math.exp(-dt * 1.7);
+  for (const key of ['day', 'twilight', 'cloud', 'rain', 'snow', 'fog', 'solar'])
+    envCur[key] += (envTarget[key] - envCur[key]) * k;
+  const pal = envPalette();
+  const d = envCur.day, tw = envCur.twilight, cl = envCur.cloud;
+  scene.background.copy(pal.skyTop).lerp(pal.skyBottom, 0.45);
+  scene.fog.color.copy(pal.fog);
+  const fogNear = Math.max(10, 82 - envCur.fog * 68 - envCur.rain * 38 - envCur.snow * 42 - (1 - d) * 22);
+  const fogFar = Math.max(80, 262 - envCur.fog * 172 - envCur.rain * 105 - envCur.snow * 125 - (1 - d) * 48);
+  scene.fog.near += (fogNear - scene.fog.near) * k;
+  scene.fog.far += (fogFar - scene.fog.far) * k;
+  hemi.color.copy(pal.hemiSky); hemi.groundColor.copy(pal.hemiGround);
+  hemi.intensity = 0.34 + d * 0.58 - cl * 0.14 + tw * 0.08;
+  // 太阳沿东→南→西弧线走；夜里切月光方向
+  const solar = envCur.solar;
+  const sunDir = new THREE.Vector3(Math.cos(Math.PI * solar), Math.sin(Math.PI * solar) * 0.85 + 0.1, Math.sin(Math.PI * solar) * 0.65).normalize();
+  const moonDir = new THREE.Vector3(-0.45, 0.48, -0.52).normalize();
+  const lightDir = sunDir.clone().lerp(moonDir, 1 - Math.min(1, d + tw));
+  sun.position.copy(lightDir).multiplyScalar(95);
+  sun.color.copy(pal.sun);
+  sun.intensity = 0.32 + d * (2.15 - cl * 1.15 - envCur.rain * 0.55) + tw * 0.85;
+  // 路灯 / 城堡窗 / 外墙玻璃：夜里与黄昏亮起，白天收敛
+  const lampOn = Math.max(0, Math.min(1, (1 - d) * 1.15 + tw * 0.55 + cl * 0.22 + envCur.rain * 0.3));
+  for (const pl of lampLights) pl.intensity = 1.5 + lampOn * 21;
+  lampGlow.color.copy(mixCol(0x8a7a5a, 0xffd76a, lampOn));
+  winMat.color.copy(mixCol(0x5a6a7d, 0xffd76a, Math.max(lampOn, 0.25)));
+  winDimMat.color.copy(mixCol(0x4a5a6d, 0xff9e57, Math.max(lampOn, 0.2)));
+  exteriorGlassMat.color.copy(mixCol(0xffc46b, 0x9fc8e8, d).lerp(new THREE.Color(0xffb36b), tw * 0.65));
+  exteriorGlassMat.opacity = 0.88 + (1 - d) * 0.1;
+  houseInteriorMat.color.copy(mixCol(0xffbe6b, 0x35485e, d).lerp(new THREE.Color(0x8a5a34), tw * 0.5));
+  windowTrimMat.color.copy(mixCol(0xd99a55, 0x8a6a42, d));
+  windowGlowMat.opacity = (1 - d) * 0.22 + tw * 0.1;
+  interiorGlassMat.opacity = 0.1 + d * 0.06;
+  scenicGroundMat.color.copy(mixCol(0x1d4429, 0x5da83a, d));
+  scenicSilhouetteMat.color.copy(mixCol(0x1c2f4a, 0x6b7f99, d));
+  scenicTreeMat.color.copy(mixCol(0x123d20, 0x2e7d32, d));
+  scenicCastleMat.color.copy(mixCol(0x3c4458, 0x9a8f7d, d));
+  scenicLakeMat.color.copy(mixCol(0x16324f, 0x4a8ac2, d).lerp(new THREE.Color(0xd97a4e), tw * 0.4));
+  water.material.color.copy(mixCol(0x16324f, 0x4a8ac2, d).lerp(new THREE.Color(0x9a5a6a), tw * 0.45));
+  // 星空 / 月亮 / 太阳 / 云层（跟随玩家，室内被墙挡住）
+  stars.position.set(player.x, 0, player.z);
+  starMat.opacity = (1 - d) * (1 - cl * 0.85) * 0.95;
+  moon.position.copy(player).addScaledVector(moonDir, 165);
+  moonMat.opacity = Math.max(0, 0.85 - d) * (1 - cl * 0.7);
+  sunDisc.position.copy(player).addScaledVector(sunDir, 168);
+  sunDiscMat.opacity = Math.min(1, d + tw * 0.9) * (1 - cl * 0.8);
+  sunDiscMat.color.copy(mixCol(0xff9e57, 0xfff3b0, d));
+  cloudGroup.position.x = ((nowMs / 9000) % 80) - 40 + player.x * 0.35;
+  cloudGroup.position.z = player.z * 0.35;
+  cloudMat.opacity = 0.1 + cl * 0.62;
+  cloudMat.color.copy(mixCol(0x2c3a50, 0xffffff, d).lerp(new THREE.Color(0x8a94a2), cl * 0.45));
+  // 室内暖光跟随当前房间
+  if (area !== 'outside') {
+    const r = ROOMS[area];
+    roomLight.position.set(r.cx, 4.2, r.cz);
+    roomLight.intensity += (20 + (1 - d) * 52 + tw * 14 - roomLight.intensity) * k;
+  } else roomLight.intensity += (0 - roomLight.intensity) * k;
+  // 雨雪粒子（只在室外落，室内窗外由远景画布表现）
+  const showPrecip = area === 'outside';
+  rainMat.opacity = showPrecip ? envCur.rain * 0.85 : 0;
+  snowMat.opacity = showPrecip ? envCur.snow * 0.95 : 0;
+  rainLines.visible = rainMat.opacity > 0.015;
+  snowPoints.visible = snowMat.opacity > 0.015;
+  if (rainLines.visible) {
+    rainLines.position.set(player.x, 0, player.z);
+    for (let i = 0; i < RAIN_N; i++) {
+      const dr = rainDrops[i];
+      dr.y -= dr.v * dt; dr.x += dt * 3.2;
+      if (dr.y < 0) { dr.y = 40 + Math.random() * 4; dr.x = (Math.random() - 0.5) * 84; dr.z = (Math.random() - 0.5) * 84; }
+      if (dr.x > 44) dr.x = -44;
+      const o = i * 6;
+      rainPos[o] = dr.x; rainPos[o + 1] = dr.y; rainPos[o + 2] = dr.z;
+      rainPos[o + 3] = dr.x - 0.18; rainPos[o + 4] = dr.y + 1.35; rainPos[o + 5] = dr.z;
+    }
+    rainGeo.attributes.position.needsUpdate = true;
+  }
+  if (snowPoints.visible) {
+    snowPoints.position.set(player.x, 0, player.z);
+    const t = nowMs / 1000;
+    for (let i = 0; i < SNOW_N; i++) {
+      const f = snowFlakes[i];
+      f.y -= f.v * dt;
+      if (f.y < 0) { f.y = 40 + Math.random() * 4; f.x = (Math.random() - 0.5) * 84; f.z = (Math.random() - 0.5) * 84; }
+      const o = i * 3;
+      snowPos[o] = f.x + Math.sin(t * 1.3 + f.ph) * 0.7;
+      snowPos[o + 1] = f.y;
+      snowPos[o + 2] = f.z + Math.cos(t * 1.1 + f.ph) * 0.5;
+    }
+    snowGeo.attributes.position.needsUpdate = true;
+  }
+  // 窗外远景重绘：环境明显变化时，或在室内每 1.6 秒（火车主题在动）
+  const scenicKey = [d, tw, cl, envCur.rain, envCur.snow, envCur.fog]
+    .map(v => Math.round(v * 14)).join(',');
+  if (scenicKey !== lastScenicKey || (area !== 'outside' && nowMs - lastScenicDraw > 1600)) {
+    lastScenicKey = scenicKey; lastScenicDraw = nowMs;
+    drawScenicTextures();
+  }
 }
 
 /* ============ 移动 / 碰撞 / 传送门 ============ */
@@ -1453,6 +2200,7 @@ function loop(now) {
     promptEl.classList.add('show');
   } else promptEl.classList.remove('show');
   updateTrain(dt);
+  updateEnvironment(dt, now);
   renderer.render(scene, camera);
 }
 requestAnimationFrame(loop);
@@ -1479,6 +2227,11 @@ function applyLang() {
   document.getElementById('menuClose').textContent = t.close;
   document.getElementById('selectTitle').textContent = t.selectTitle;
   document.getElementById('selectClose').textContent = t.close;
+  document.getElementById('btnWeatherSync').textContent = '📍 ' + t.syncWeather;
+  document.getElementById('btnModeAuto').textContent = t.modeAuto;
+  document.getElementById('btnModeDay').textContent = t.modeDay;
+  document.getElementById('btnModeNight').textContent = t.modeNight;
+  renderWeatherBadge();
   const list = document.getElementById('menuList');
   list.innerHTML = '';
   for (const a of APPS) {
