@@ -201,6 +201,10 @@ const APPS = [
     zhDesc: '滑雪私教课程报告卡：填缆车、雪道、课程内容，生成 PDF 报告',
     enDesc: 'Ski lesson report card: fill lifts, runs and content, generate a PDF report',
     url: 'https://zqfrancis.github.io/LessonCard/', color: 0x2e7d4f },
+  { zh: '抢营地助手', en: 'Camp Grabber',
+    zhDesc: 'BC Parks 抢营地：一键直达预订页，提前 3 个月放号倒计时',
+    enDesc: 'BC Parks campsite grabber: jump straight to the booking page, countdown to the 3-month release',
+    url: 'https://zqfrancis.github.io/CampGrabber/', color: 0x2e8b57 },
 ];
 
 const T = {
@@ -715,6 +719,7 @@ function interactables() {
       { x: 688, z: -2, r: 3, zh: '打开海天雪线', en: 'Open Sea-to-Sky Snowline', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[8].url },
       { x: 672, z: 3.5, r: 3, zh: '打开客户管理系统', en: 'Open Customer Manager', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[9].url },
       { x: 688, z: 3.5, r: 3, zh: '打开课程报告', en: 'Open Lesson Card', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[10].url },
+      { x: 672, z: -5.5, r: 3, zh: '打开抢营地助手', en: 'Open Camp Grabber', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[11].url },
       { x: 680, z: 7.0, r: 2.2, zh: '从门口出去', en: 'Exit through the door', btnZh: '出去', btnEn: 'Exit', run: exitRoom },
     ];
   }
@@ -768,7 +773,7 @@ function makePosterArt(appIdx) {
   const cv = document.createElement('canvas'); cv.width = 256; cv.height = 360;
   const g = cv.getContext('2d');
   const grad = g.createLinearGradient(0, 0, 0, 360);
-  const cols = ['#4da3ff', '#ffd32a', '#2ed573', '#ff9f43', '#22d3ee', '#00b894', '#e67e22', '#22d3ee', '#5eead4'];
+  const cols = ['#4da3ff', '#ffd32a', '#2ed573', '#ff9f43', '#22d3ee', '#00b894', '#e67e22', '#22d3ee', '#5eead4', '#1f4d2e', '#2e7d4f', '#2e8b57'];
   grad.addColorStop(0, '#1c2733'); grad.addColorStop(0.7, cols[appIdx] || '#4da3ff'); grad.addColorStop(1, '#10131f');
   g.fillStyle = grad; g.fillRect(0, 0, 256, 360);
   g.save();
@@ -915,6 +920,27 @@ function makePosterArt(appIdx) {
     g.beginPath(); g.arc(205, 108, 24, 0, 7); g.stroke();
     g.fillStyle = '#2e7d4f'; g.font = 'bold 15px sans-serif'; g.textAlign = 'center';
     g.fillText('无事故', 205, 113);
+  } else if (appIdx === 11) { // 抢营地助手：夜色森林 + 橙色帐篷 + 篝火
+    const sky = g.createLinearGradient(0, 0, 0, 252);
+    sky.addColorStop(0, '#0e2a1a'); sky.addColorStop(1, '#1d5c33');
+    g.fillStyle = sky; g.fillRect(0, 0, 256, 252);
+    for (const [sx, sy, sr] of [[30, 30, 2], [70, 18, 2], [120, 35, 3], [180, 22, 2], [150, 20, 2], [95, 55, 2], [200, 70, 2]]) circle(sx, sy, sr, '#fff');
+    circle(205, 40, 16, '#fdf6d8'); // 月亮
+    const pine = (x, y, s) => {
+      g.fillStyle = '#0b3d20';
+      g.beginPath(); g.moveTo(x, y - 46 * s); g.lineTo(x - 22 * s, y); g.lineTo(x + 22 * s, y); g.closePath(); g.fill();
+      g.fillStyle = '#5a3a1a'; g.fillRect(x - 3 * s, y, 6 * s, 12 * s);
+    };
+    pine(35, 190, 1); pine(228, 196, 1.05);
+    g.fillStyle = '#0a2013'; g.fillRect(0, 205, 256, 47); // 地面
+    g.fillStyle = '#ff7f2a'; // 帐篷
+    g.beginPath(); g.moveTo(128, 105); g.lineTo(78, 205); g.lineTo(178, 205); g.closePath(); g.fill();
+    g.fillStyle = '#c85a10'; // 帐篷门
+    g.beginPath(); g.moveTo(128, 150); g.lineTo(108, 205); g.lineTo(148, 205); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(128, 105); g.lineTo(78, 205); g.moveTo(128, 105); g.lineTo(178, 205); g.stroke();
+    g.fillStyle = '#5a3a1a'; g.fillRect(196, 200, 26, 6); // 篝火柴堆
+    circle(209, 190, 8, '#ffd32a'); circle(209, 185, 5, '#ff6b35');
   } else { // 毛豆琴音：钢琴键 + 音符 + 计时
     g.fillStyle = '#fdf6e3'; g.fillRect(0, 0, 256, 252);
     g.fillStyle = '#222'; g.font = 'bold 44px sans-serif'; g.textAlign = 'center';
@@ -1216,6 +1242,16 @@ for (const [bz, c] of [[-2, 0x22d3ee], [0.5, 0xff6b35]]) {
   const poster = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 3.4), pMat);
   poster.rotation.y = -Math.PI / 2;
   poster.position.set(px - 0.28, 3, 3.5); scene.add(poster);
+}
+// 工具屋墙上海报：北墙抢营地助手海报（夜色帐篷 + 篝火，东墙两张、西墙一张之外第四张）
+{
+  const pz = -8;
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(2.7, 3.7, 0.12), mat(0x3a2c1c));
+  frame.position.set(672, 3, pz + 0.21); scene.add(frame);
+  const pMat = new THREE.MeshBasicMaterial({ map: makePosterArt(11) });
+  signMats.push({ mat: pMat, redraw: () => makePosterArt(11) });
+  const poster = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 3.4), pMat);
+  poster.position.set(672, 3, pz + 0.28); scene.add(poster);
 }
 
 /* ============ 移动 / 碰撞 / 传送门 ============ */
