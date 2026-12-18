@@ -953,7 +953,8 @@ buildHouse({ kind: 'tool', zh: '工具屋', en: 'Tool House', roof: 0x2a9d8f, bo
 // 在黄昏里形成第二层光（光池落在小路上），不是白天摆件
 const lampGlow = new THREE.MeshBasicMaterial({ color: 0xffd76a });
 const lampLightPos = [];
-for (const [lx, lz] of [[5.2, 8], [-5.2, 0], [5.2, -8], [-5.2, -16], [5.2, -24]]) {
+const LAMP_SPOTS = [[5.2, 8], [-5.2, 0], [5.2, -8], [-5.2, -16], [5.2, -24]]; // 基础设施：路灯坐标唯一出处，主题层只读引用
+for (const [lx, lz] of LAMP_SPOTS) {
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 3.0, 8), mat(0x2e2a26));
   pole.position.set(lx, 1.5, lz); pole.castShadow = true; scene.add(pole);
   const head = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), lampGlow);
@@ -1406,6 +1407,15 @@ for (let i = 0; i <= 22; i++) {
   const tip = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.22, 4), trimWoodMat);
   tip.position.set(fx, 1.05, fz); tip.rotation.y = Math.PI / 4; scene.add(tip);
 }
+// ---- 基础设施碰撞注册（与主题无关，8 种主题状态下完全一致）：
+// 长椅/路灯/围栏/树/石头/招牌柱/道馆灯笼柱，看得见的物件穿不过。
+for (const [bx, bz] of BENCH_SPOTS) CIRCLES.push({ x: bx, z: bz, r: 0.85 });
+for (const [lx, lz] of LAMP_SPOTS) CIRCLES.push({ x: lx, z: lz, r: 0.3 });
+for (const [fx, fz] of FENCE_SPOTS) CIRCLES.push({ x: fx, z: fz, r: 0.16 });
+for (const [tx, tz] of TREE_SPOTS) CIRCLES.push({ x: tx, z: tz, r: 0.55 });
+for (const [rx, rz, rr] of ROCK_SPOTS) CIRCLES.push({ x: rx, z: rz, r: rr });
+for (const [sx, sz] of SIGN_POSTS) CIRCLES.push({ x: sx, z: sz, r: 0.22 });
+for (const lx of [-4.9, 4.9]) CIRCLES.push({ x: lx, z: -23.4, r: 0.22 }); // 道馆灯笼柱
 // 灌木丛：压扁的二十面体，大小深浅不一，沿房子街与广场
 for (let i = 0; i < 30; i++) {
   const nearHouse = i < 16;
@@ -2634,6 +2644,16 @@ for (const [bz, c] of [[-2, 0x22d3ee], [0.5, 0xff6b35]]) {
 buildElevator('game'); // 游戏屋电梯（2 层，螺旋梯另一侧）
 buildElevator('tool'); // 工具屋电梯（2 层，螺旋梯另一侧）
 
+/* ============ 世界分层（2026-12-18 Francis 定，长期规则）============
+   基础设施层：地形/广场/四条路/围栏/路灯/长椅/树木绿化/房子建筑本体/
+   楼梯/电梯/招牌/海报/碰撞/出生点/动线——与主题无关，任何主题（含无节日）
+   下完全一致，只在基础设施代码段定义与修改（基线见 BACKLOG「基础设施基线」）。
+   主题层（下方节日系统）：装饰组 + 徽标 + 粒子，只能叠加在基础设施之上；
+   主题代码只许读取基础设施坐标（ROADS/distToRoads/HOUSES/ROOMS/LAMP_SPOTS），
+   不许挪动/改色/改碰撞基础设施；装饰自适应避让路/广场通行区/门口/电梯口/
+   楼梯口，主题碰撞带 hol 字段只随本主题开关。切换主题只切装饰组 visible，
+   不影响基础设施。新增主题/装饰先过基础设施避让检查（distToRoads 净空）。 */
+
 /* ============ 节日主题系统（2026-12-18 Francis 定）============
    长期规则：每年固定重要节日，节日前 10 天到节日后 10 天（含两端）整个世界
    （室外 + 每间屋里）自动切换成该节日主题；窗口重叠时取距节日当天最近者，
@@ -2642,7 +2662,7 @@ buildElevator('tool'); // 工具屋电梯（2 层，螺旋梯另一侧）
    手动预览：URL 参数 ?holiday=christmas|springfestival|abigail|easter|aaron|
    thanksgiving|halloween|none（只影响本次打开，默认仍按日期自动）。
    装饰按主题成组开关（Group.visible），非当前主题零渲染开销；
-   装饰不挡海报/窗户/楼梯/电梯/门口，不新增碰撞。 */
+   装饰不挡海报/窗户/楼梯/电梯/门口；主题碰撞带 hol 字段，只在本主题挡人。 */
 /*HOLIDAY-ENGINE-START*/
 const HOLIDAY_DEFS = [
   { key: 'christmas', zh: '🎄 圣诞 / 新年', en: '🎄 Christmas & New Year' },
@@ -2850,7 +2870,7 @@ function holBalloon(parent, key, x, y, z, color, s) {
   holAnim(key, g, 'bob');
   return g;
 }
-function holCake(parent, x, y, z, c1, c2, s) {
+function holCake(parent, key, x, y, z, c1, c2, s) {
   const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s || 1); parent.add(g);
   // 小圆桌
   hAdd(g, hGeo('cyl', 0.95, 0.95, 0.1), hMat(0xffffff), 0, 0.78, 0);
@@ -2865,7 +2885,7 @@ function holCake(parent, x, y, z, c1, c2, s) {
     const cx2 = Math.cos(a) * 0.22, cz2 = Math.sin(a) * 0.22;
     hAdd(g, hGeo('cyl', 0.035, 0.035, 0.34), hMat(HOL_LIGHT_COLS[i]), cx2, 2.14, cz2);
     const flame = hAdd(g, hGeo('sph', 0.055), hMat(0xffb020, true), cx2, 2.38, cz2, 0, 0, 0, 1, 1.6, 1);
-    holAnim('__cake', flame, 'twinkle');
+    holAnim(key, flame, 'twinkle'); // 火苗只随本生日主题动，不在其他主题空转
   }
   addGlow(g, 0, 2.35, 0, 1.6);
   return g;
@@ -2956,12 +2976,13 @@ function holParticles(parent, key, n, color, size, area) {
   holidayAnims.push({ key, obj: pts, type: 'particles', drops, area, pos });
   return pts;
 }
-const HOL_ROOMS = [
-  { kind: 'game', cx: 500, two: true }, { kind: 'dojo', cx: 560, two: false },
-  { kind: 'piano', cx: 620, two: false }, { kind: 'tool', cx: 680, two: true },
-];
-const HOL_HOUSE_X = [-20, 0, 20, 40]; // 室外四间房子 x（z=-28，门朝 +Z）
-const HOL_LAMPS = [[5.2, 8], [-5.2, 0], [5.2, -8], [-5.2, -16], [5.2, -24]];
+// 主题挂点全部引用基础设施坐标（只读）：房间中心/楼层数来自 ROOMS/HOUSE_FLOORS，
+// 室外房子 x 来自 HOUSES，路灯来自 LAMP_SPOTS——基础设施挪位主题自动跟随，不另抄一份。
+const HOL_ROOMS = Object.keys(ROOMS).map(kind => ({
+  kind, cx: ROOMS[kind].cx, two: !!(HOUSE_FLOORS[kind] && HOUSE_FLOORS[kind].floors.length >= 2),
+}));
+const HOL_HOUSE_X = HOUSES.map(h => h.x); // 室外四间房子 x（z=-28，门朝 +Z）
+const HOL_LAMPS = LAMP_SPOTS;
 const holidayGroups = {};
 for (const def of HOLIDAY_DEFS) {
   const g = new THREE.Group(); g.visible = false; scene.add(g);
@@ -3085,7 +3106,7 @@ function buildBirthday(key, name, main, accent, balloonCols, bannerZh, bannerEn)
     holBalloon(g, key, Math.cos(a) * 5.6, 0.8 + Math.sin(a) * 4.2, 3.0,
       balloonCols[i % balloonCols.length], 1.15);
   }
-  holCake(g, 7.6, 0, 9.2, main === '#ec4899' ? 0xffb6c9 : 0x93c5fd, accent, 1.5);
+  holCake(g, key, 7.6, 0, 9.2, main === '#ec4899' ? 0xffb6c9 : 0x93c5fd, accent, 1.5);
   holParticles(g, key, 200, accent, 0.22, { x: 0, z: 2, w: 70, d: 60, h: 18 }); // 彩纸屑
   for (const hx of HOL_HOUSE_X) {
     holBalloon(g, key, hx - 2.2, 3.0, -23.6, balloonCols[0], 1.2);
@@ -3098,7 +3119,7 @@ function buildBirthday(key, name, main, accent, balloonCols, bannerZh, bannerEn)
     holRoomStrings(g, key, r.cx, r.two, balloonStr, 16);
     holBanner(g, r.cx, 4.55, 0.2, 0, 8.2, 1.6, main, '#ffffff', bannerZh, bannerEn, '🎂 ' + name + ' 🎂');
     const [sx, sz] = cakeSpot[r.kind];
-    holCake(g, r.cx + sx, 0, sz, main === '#ec4899' ? 0xffb6c9 : 0x93c5fd, accent, 1.05);
+    holCake(g, key, r.cx + sx, 0, sz, main === '#ec4899' ? 0xffb6c9 : 0x93c5fd, accent, 1.05);
     // 角落气球束
     for (let i = 0; i < 4; i++)
       holBalloon(g, key, r.cx + 9.3 + (i % 2) * 0.55, 2.6 + (i > 1 ? 0.5 : 0), -6.5 + Math.floor(i / 2) * 0.55,
@@ -3120,7 +3141,7 @@ function buildBirthday(key, name, main, accent, balloonCols, bannerZh, bannerEn)
         (p, k, x, y, z, i) => hAdd(p, hGeo('cone', 0.3, 0.55),
           hMat([0x2563eb, 0xffffff, 0xff6b35][i % 3]), x, y - 0.3, z, Math.PI));
     }
-    if (r.two) holCake(g, r.cx - 6, GY, 6.2, main === '#ec4899' ? 0xffb6c9 : 0x93c5fd, accent, 0.8);
+    if (r.two) holCake(g, key, r.cx - 6, GY, 6.2, main === '#ec4899' ? 0xffb6c9 : 0x93c5fd, accent, 0.8);
   }
 }
 buildBirthday('abigail', 'Abigail', '#ec4899', 0xffd32a,
@@ -3287,15 +3308,8 @@ buildBirthday('aaron', 'Aaron', '#2563eb', 0xff6b35,
 // 激活当前主题 + 徽标
 for (const def of HOLIDAY_DEFS) holidayGroups[def.key].visible = def.key === activeHoliday;
 
-// ---- 室外物件碰撞注册（2026-12-18 干涉修复）：看得见的物件不再穿得过，
-// 节日件只在对应主题激活时挡人（hol 字段，collide 里过滤），非当前主题不留隐形墙。
-for (const [bx, bz] of BENCH_SPOTS) CIRCLES.push({ x: bx, z: bz, r: 0.85 });
-for (const [lx, lz] of HOL_LAMPS) CIRCLES.push({ x: lx, z: lz, r: 0.3 });
-for (const [fx, fz] of FENCE_SPOTS) CIRCLES.push({ x: fx, z: fz, r: 0.16 });
-for (const [tx, tz] of TREE_SPOTS) CIRCLES.push({ x: tx, z: tz, r: 0.55 });
-for (const [rx, rz, rr] of ROCK_SPOTS) CIRCLES.push({ x: rx, z: rz, r: rr });
-for (const [sx, sz] of SIGN_POSTS) CIRCLES.push({ x: sx, z: sz, r: 0.22 });
-for (const lx of [-4.9, 4.9]) CIRCLES.push({ x: lx, z: -23.4, r: 0.22 }); // 道馆灯笼柱
+// ---- 主题碰撞注册：只登记带 hol 字段的节日件，只在对应主题激活时挡人
+// （collide 里过滤），非当前主题不留隐形墙；基础设施碰撞在基础设施段注册。
 // 广场节日中心件（±7.6,9.2）与各主题门前件
 CIRCLES.push({ x: 7.6, z: 9.2, r: 2.0, hol: 'christmas' }, { x: -7.6, z: 9.2, r: 1.35, hol: 'christmas' });
 CIRCLES.push({ x: 7.6, z: 9.2, r: 1.5, hol: 'abigail' }, { x: 7.6, z: 9.2, r: 1.5, hol: 'aaron' });
@@ -3331,7 +3345,7 @@ function updateHoliday(dt, nowMs) {
   const t = nowMs / 1000;
   const night = 1 - envCur.day;
   for (const a of holidayAnims) {
-    if (a.key !== activeHoliday && a.key !== '__cake') continue;
+    if (a.key !== activeHoliday) continue; // 只更新当前主题动画
     if (a.type === 'twinkle') {
       const s = 0.82 + 0.38 * Math.sin(t * 4.2 + a.phase * 7);
       const bs = a.baseScale || { x: 1, y: 1, z: 1 };
