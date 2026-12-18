@@ -72,11 +72,14 @@ footer small{display:none}
 @media(max-width:650px) and (orientation:landscape){#garage{width:48%}#garage button{width:34px}#model{font-size:13px}#chassis{letter-spacing:0}}
 #modal{z-index:4}
 @media(orientation:portrait){#garage{bottom:calc(11% + max(8vh,48px) + 64px)}#modes{bottom:calc(max(8vh,48px) + 8px)}}
-#dragHint{font-size:10px;color:#b7cbdb;margin-top:3px;letter-spacing:.1em}#menu{cursor:grab}#menu:active{cursor:grabbing}</style></head>
+#dragHint{font-size:10px;color:#b7cbdb;margin-top:3px;letter-spacing:.1em}#menu{cursor:grab}#menu:active{cursor:grabbing}header>div{display:flex;flex:none}
+#leaveGame{width:auto;padding:0 13px;font-weight:700;letter-spacing:.04em;border-color:#ffab7b99}
+@media(max-width:420px){header strong span,#leaveGame span{display:none}header button{margin-left:6px}}
+</style></head>
 <body>
 <canvas id="screenGL"></canvas>
 <div id="menu">
-<header><strong><i></i> PACIFIC <span>MOTORSPORT</span></strong><div><button id="audio" aria-label="音效"></button><button id="settings" aria-label="设置"><svg viewBox="0 0 24 24"><path d="M3 7h6m4 0h8M3 17h10m4 0h4"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg></button></div></header>
+<header><strong><i></i> PACIFIC <span>MOTORSPORT</span></strong><div><button id="audio" aria-label="音效"></button><button id="settings" aria-label="设置"><svg viewBox="0 0 24 24"><path d="M3 7h6m4 0h8M3 17h10m4 0h4"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg></button><button type="button" id="leaveGame" aria-label="Exit 返回游戏屋">Exit<span> · 返回游戏屋</span></button></div></header>
 <section><small><em>99</em> SEA TO SKY HIGHWAY</small>
 <h1>COASTAL<br><span>GT</span></h1>
 <h2>海 天 公 路　 <span>/</span>　3.0 KM</h2>
@@ -1003,6 +1006,7 @@ txt('#summary',spec.name+' · 本次 '+clock(finish)+'　最佳 '+clock(best[key
 }
 function resume(){show('#modal',false);if(mode==='done')begin();else if(mode==='pause'){mode='drive';last=performance.now();initAudio()}}
 function home(){mode='home';soundUpdate();view=0;reset();clearKeys();show('#modal',false);show('#hud',false);show('#menu',true);envAt=-600;camReady=false}
+$('#leaveGame').onclick=()=>window.location.replace('./#game-house')
 $('#settings').onclick=$('#pause').onclick=dialog;$('#resume').onclick=resume;$('#exit').onclick=home;$('#again').onclick=$('#start').onclick=begin
 $('#camera').onclick=change
 $('#plus').onclick=()=>radius=max(4,radius*.77);$('#minus').onclick=()=>radius=min(150,radius*1.3)
