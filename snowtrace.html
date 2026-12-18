@@ -227,6 +227,20 @@ if(white&&r()>.14){stroke(x,Y-8,x+a*.8,Y+b*.46,8+r()*17,light>.52?'#acc4db':'#7f
 }}
 })}
 let firs=Array.from({length:3},()=>new T.MeshBasicMaterial({map:fir(),alphaTest:.44,side:T.DoubleSide}))
+// Cut only branches in front of the follow camera along the line of sight to the rider.
+const sight={value:V(0,0,-4)},clearance={value:0}
+for(const mat of firs)mat.onBeforeCompile=shader=>{
+ shader.uniforms.stwTarget=sight;shader.uniforms.stwRadius=clearance
+ shader.vertexShader='varying vec3 stwPoint;\n'+shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nstwPoint=mvPosition.xyz;')
+ shader.fragmentShader='uniform vec3 stwTarget; uniform float stwRadius; varying vec3 stwPoint;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`
+ #include <alphatest_fragment>
+ if(stwRadius>0.0){
+   float q=clamp(dot(stwPoint,stwTarget)/max(dot(stwTarget,stwTarget),0.01),0.0,1.0);
+   float dist=length(stwPoint-stwTarget*q);
+   float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+   if(dist<stwRadius*(.8+.2*noise))discard;
+ }`)
+}
 for(let start=-50;start<L+60;start+=50)for(let mat of firs){let p=[],u=[],ix=[],trees=[]
 for(let side of [-1,1])for(let i=0;i<16;i++){
 let d=start+r()*50,off=1.45+(i<7?r()*1.7:2+r()*17),H=10+r()*13,W=H*(.13+.037*r())
@@ -272,14 +286,15 @@ let soft=texture(128,128,g=>{let a=g.createRadialGradient(64,64,0,64,64,64);a.ad
 let shadow=mesh(new T.PlaneGeometry(1.55,2.65),new T.MeshBasicMaterial({map:soft,color:0x152c50,transparent:true,depthWrite:false}))
 function bone(o,a,b){o.position.lerpVectors(a,b,.5);o.scale.y=a.distanceTo(b);o.quaternion.setFromUnitVectors(V(0,1,0),b.clone().sub(a).normalize())}
 function site(t,x){return place(group(),station(t),x)}
+const posts=[[station(3),-4.1,.47],[station(2.7),6.3,.36]],rocks=[]
 let sign=site(3,-4.1)
 box(sign,0x36729d,0,.78,0,.075,1.58,.075)
 box(sign,0xd4dce2,0,1.52,0,1.06,1.1,.07)
 box(sign,0xffb62b,0,2.02,.046,1.06,.16,.05)
 for(let i=0;i<3;i++)box(sign,0x46556a,0,1.69-.15*i,.047,.72,.05,.02)
 let pole=site(2.7,6.3);box(pole,ink,0,1,0,.075,2,.075);box(pole,orange,0,1.86,0,.35,.35,.08).rotation.z=.785
-for(let i=0;i<7;i++){let a=site(61+i*.43,-2.42);ball(a,0x464449,0,-.6,0,.77,.71,1.8);ball(a,0xe5efff,0,.05,0,.88,.52,1.9)}
-for(let i=0;i<3;i++){let a=site(114.6+i*.23,2.64);box(a,0xfb5c18,0,.37,0,.21,1.5,.16)}
+for(let i=0;i<7;i++){let a=site(61+i*.43,-2.42);rocks.push(a);ball(a,0x464449,0,-.6,0,.77,.71,1.8);ball(a,0xe5efff,0,.05,0,.88,.52,1.9)}
+for(let i=0;i<3;i++){let a=site(114.6+i*.23,2.64);posts.push([station(114.6+i*.23),2.64,.39]);box(a,0xfb5c18,0,.37,0,.21,1.5,.16)}
 let hut=site(127,-11);hut.rotation.y=.47
 box(hut,0x483a34,0,1,0,11,4,6)
 for(let h of [-1,1]){let b=box(hut,0xe7f3ff,h*3,4,0,6.95,.7,7.6);b.rotation.z=-h*.34}
@@ -300,11 +315,11 @@ for(let [time,side] of [[16,-1],[39,1],[64,-1],[86,1],[102,-1]]){
 let d=station(time),w=width(d),o=place(group(),d,side*(w-.56))
 rod(o,0x64473a,[-side*.37,.15,.02],[side*1.25,.75,-1.2],.17,.22)
 rod(o,0xf1faff,[-side*.34,.28,.02],[side*1.25,.9,-1.2],.119,.17)
-logs.push([d,side,w-.85])}
+logs.push([d,o,side])}
 for(let [i,d] of [...cp,L].entries()){
 let tag=texture(128,192,g=>{g.fillStyle=i===8?'#fe7337':'#006354';g.fillRect(0,0,128,192);g.fillStyle='#9bffdf';g.fillRect(0,0,128,15);g.textAlign='center';g.font='bold 26px Arial';g.fillText(i===8?'FINISH':'STW',64,58);g.font='900 74px Arial';g.fillStyle='white';g.fillText(i===8?'✓':'0'+(i+1),64,145)})
 let mat=new T.MeshBasicMaterial({map:tag,side:T.DoubleSide})
-for(let side of [-1,1]){let o=place(group(),d,side*min(3.25,width(d)-.16));rod(o,ink,[0,-.25,0],[0,2.35,0],.033)
+for(let side of [-1,1]){let bx=side*min(3.25,width(d)-.16);posts.push([d,bx,.31]);let o=place(group(),d,bx);rod(o,ink,[0,-.25,0],[0,2.35,0],.033)
 let flag=mesh(new T.PlaneGeometry(.69,1.04),mat,o);flag.position.set(side*.34,1.87,0)}
 }
 for(let [w,alpha,color] of [[.25,.23,0x00eeb7],[.082,.8,0x009d8c],[.031,.98,0xcffff3]]){
@@ -335,7 +350,7 @@ let flakes=new T.Points(new T.BufferGeometry().setFromPoints(Array.from({length:
 let bird=0
 let state='intro',s,x,v,dx,lean,j,jv,t,peak,keys={},held=false,follow,aim,scout=false,pan=0,showLine=true,showGhost=true,crash=0,banking=0,seg=0,pass=[],clean=true,origin=0,record=null,toast='',until=0,first=0,records={},widthDirty=false
 const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0')
-const key=()=>['stw4',seg,gravity,grip,mult,+powder].join('/')
+const key=()=>['stw6',seg,gravity,grip,mult,+powder].join('/')
 function begin(ok=true){origin=t;pass=[[0,s,x,j]];clean=ok;record=records[key()]||null;try{record=record||JSON.parse(localStorage.getItem(key()))}catch{}}
 function complete(){
 let elapsed=t-origin
@@ -371,7 +386,7 @@ gravity=+$('gravity').value/100;grip=+$('grip').value/100
 let m=+$('wide').value/100;if(mult!==m){x*=m/mult;mult=m;widthDirty=true}
 for(let [id,num] of [['gval',gravity],['kval',grip],['wval',mult]])$(id).textContent=num.toFixed(2)+'×'
 $('packed').classList.toggle('active',!powder);$('powder').classList.toggle('active',powder);$('ghostBtn').textContent='Best ghost　'+(showGhost?'On':'Off')
-if(update)begin(state==='intro'||s===cp[seg])}
+if(update)begin(!accident&&(state==='intro'||s===cp[seg]))}
 for(let k of ['gravity','grip','wide'])$(k).oninput=()=>settings()
 $('packed').onclick=()=>{powder=false;settings()};$('powder').onclick=()=>{powder=true;settings()}
 $('defaults').onclick=()=>{for(let k of ['gravity','grip','wide'])$(k).value=100;powder=false;showGhost=true;settings()}
@@ -386,7 +401,7 @@ $('tip').hidden=m!=='play'
 }
 function reset(i=0,playing=true,retry=false){
 if(!retry){t=peak=0;first=i}
-seg=i;bird=0;s=cp[i];x=dx=j=jv=lean=crash=banking=until=0;v=3.7;held=false;pool=[];points.array.fill(-3000);points.needsUpdate=true;follow=aim=null;keys={};setScout(false);change(playing?'play':'intro');begin()
+accident=null;assist=0;wipe.style.opacity=0;seg=i;bird=0;s=cp[i];x=dx=j=jv=lean=crash=banking=until=0;v=3.7;held=false;pool=[];points.array.fill(-3000);points.needsUpdate=true;follow=aim=null;keys={};setScout(false);change(playing?'play':'intro');begin()
 if(playing)message('0'+(i+1)+'　 /　 '+names[i])
 }
 const notes=[
@@ -450,6 +465,69 @@ window.addEventListener('blur',releaseAll)
 window.addEventListener('orientationchange',()=>{releaseAll();if(state==='play'&&!scout)change('pause');setTimeout(size,220)})
 if(localStorageSafeLang()==='en')$('house').textContent='Game House'
 function localStorageSafeLang(){try{return localStorage.getItem('axismotion-lang')}catch{return 'zh'}}
+// Contact tests use the same local transforms as the visible objects.
+const softStep=u=>{u=clamp(u,0,1);return u*u*(3-2*u)}
+let accident=null,assist=0
+const wipe=document.createElement('div')
+wipe.style.cssText='position:fixed;inset:0;background:#e5f5ff;pointer-events:none;opacity:0'
+document.body.appendChild(wipe)
+function burst(){
+ for(let n=0;n<44;n++){
+  let p=pos(s,x+(r()-.5)*.35,.15)
+  pool[ptr]={p,u:6*(r()-.5),w:1.2+3*r(),life:.3+r()*.42}
+  ptr=(ptr+1)%150
+ }
+}
+function contact(){
+ for(let [d,b,w] of trunks)if(abs(d-s)<.82&&(d-s)**2+(x-b*mult)**2<(w+.31)**2)return '撞到树干'
+ const p=pos(s,x,j)
+ for(let [d,o,side] of logs){
+  if(abs(d-s)>4)continue
+  const local=p.clone().sub(o.position).applyAxisAngle(V(0,1,0),-o.rotation.y)
+  const u=clamp(((local.x*side+.37)*1.62-(local.z-.02)*1.22)/(1.62**2+1.22**2),0,1)
+  if((local.x*side+.37-1.62*u)**2+(local.z-.02+1.22*u)**2<.48**2&&local.y<.405+.6*u)return '绊到倒木'
+ }
+ for(const [d,b,w] of posts)if(abs(d-s)<.56&&(d-s)**2+(x-b*mult)**2<w*w)return '撞到标杆'
+ if(sec(s)>60&&sec(s)<64.7&&x<0)for(const o of rocks){
+  if((p.x-o.position.x)**2/.99**2+(p.z-o.position.z)**2/2.04**2<1&&p.y<o.position.y+.48)return '撞到岩壁'
+ }
+ if(s>L-20&&x<0){
+  const q=p.sub(hut.position).applyAxisAngle(V(0,1,0),-hut.rotation.y)
+  if(abs(q.x)<5.85&&abs(q.z)<3.42)return '撞到小屋'
+ }
+ return ''
+}
+function collide(reason,out=false){
+ const side=Math.sign(x)||Math.sign(dx)||1
+ const lip=out?clamp(.64+v*.02,.65,.96):clamp(.12+j*.24,.12,.44)
+ accident={out,side,age:0,start:s,offset:x/mult,speed:v,air:j,lip,reason,landed:false,
+  advance:min(max(0,(cp[seg+1]??L)-s-.12),out?clamp(v*.34,1,4):.34),
+  reach:out?min(1.84,abs(x)-width(s)+1.11):0}
+ crash=lip+(out?1.06:1.67);clean=false;v=dx=jv=lean=0;held=false
+ message(reason+'　·　↻ / R 重试',crash)
+}
+function recover(dt){
+ const f=accident
+ f.age+=dt;crash=max(0,crash-dt)
+ let u=clamp(f.age/f.lip,0,1),after=max(0,f.age-f.lip)
+ if(f.out){
+  s=f.start+f.advance*u
+  x=f.side*(width(s)+(abs(f.offset)*mult-width(f.start))*(1-u)+f.reach*u)
+  j=f.air*(1-u)+4.905*f.lip*f.lip*u*(1-u)
+ }else{
+  let glide=softStep((after+.03)/.63)
+  s=max(cp[seg],f.start-.38*softStep(f.age/.32))
+  x=f.offset*mult*(1-glide)+flow(s)*glide
+  j=f.air*(1-u*u)
+ }
+ if(u===1&&!f.landed){burst();f.landed=true}
+ if(!crash){
+  if(f.out){s=max(cp[seg],f.start-clamp(f.speed*.76,5,11));follow=aim=null}
+  x=flow(s);j=jv=dx=lean=0;v=3.2;assist=.85;accident=null
+  message(f.out?'回到雪道　·　重新入弯':'继续滑行',.85)
+ }
+}
+
 reset(0,false);settings(false)
 
 
@@ -486,12 +564,12 @@ reset(0,false);settings(false)
 
 
 
-function collide(){crash=.92;clean=false;v=dx=j=jv=0;held=false;message('撞树了　·　点 ↻ 或按 R 重试',3.1)}
 function step(dt){
 t+=dt
-if(crash>0){crash=max(0,crash-dt);lean=sin(crash*23)*crash
-if(!crash){s=max(cp[seg],s-1.45);x=flow(s);v=2.4;lean=0}return}
+if(accident){recover(dt);return}
+assist=max(0,assist-dt)
 let dir=+(keys.ArrowRight||keys.KeyD||0)-(keys.ArrowLeft||keys.KeyA||0),brake=keys.ArrowDown||keys.KeyS,tuck=keys.ArrowUp||keys.KeyW
+if(assist>.48)dir=0
 lean+=(dir-lean)*(1-exp(-dt*8*grip))
 if(tuck||dir)held=false
 let grade=ground(s-.5,x)-ground(s+.5,x),bank=ground(s,x+.5)-ground(s,x-.5),curve=(angle(s+1)-angle(s-1))*.5
@@ -503,11 +581,13 @@ dx+=dt*((lean*min(v*.76,7.8)*grip*(powder?1.16:1)-dx)*(j?.32:dir?4.8*grip:1.62*g
 dx=clamp(dx,-v*.89,v*.89)
 let oldY=ground(s,x),oldS=s
 s=min(L,s+dt*Math.sqrt(max(0,v*v-dx*dx))/clamp(1-curve*x,.63,1.4));x+=dx*dt
-let edge=width(s)+.59;if(abs(x)>edge){x=Math.sign(x)*edge;dx*=-.42;v*=.86}
-if(s>L-11&&x< -4.2*mult){x=-4.2*mult;dx=1;v*=.6}
 if(jv||j){j+=oldY-ground(s,x)+jv*dt;jv-=dt*9.81;if(j<=0)j=jv=0}
-for(let [d,b,w] of trunks)if(abs(d-s)<.63&&(d-s)**2+(x-b*mult)**2<(w+.29)**2){collide();return}
-for(let [d,side,limit] of logs)if(oldS<d&&s>=d&&side*x>limit*mult&&j<.34){v*=.42;dx=-side;clean=false;message('Log check　·　Ollie or stay inside')}
+const hit=contact()
+if(hit){collide(hit);return}
+let beyond=abs(x)-width(s),outward=Math.sign(x)*dx
+if((beyond>.12&&outward>0&&(j>.07||outward>2.65||v>7.2))||beyond>.56){
+ if(v>3.8||j>.07)collide('冲出雪道',true);else collide('雪道边缘失衡');return
+}
 if(t-origin>=pass.length*.05)pass.push([+(t-origin).toFixed(3),+s.toFixed(3),+x.toFixed(3),+j.toFixed(3)])
 if(s>=L||seg<7&&s>=cp[seg+1]){
 let saved=complete();if(s>=L){toast=saved?'Finish　·　New segment best':clean?'Finish　·　Clean segment':'Finish　·　Practice pass';change('done');return}
@@ -516,16 +596,32 @@ if(!j&&v>2&&(abs(lean)>.32||brake||powder))for(let i=0;i<1+3*abs(lean)+(brake?3:
 }
 function pose(){
 let P=pos(s,x),a=angle(s),tiltX=Math.atan(ground(s+.5,x)-ground(s-.5,x)),roll=Math.atan(ground(s,x+.5)-ground(s,x-.5)),crouch=keys.ArrowUp||keys.KeyW||j>.1?.16:0
+const f=accident,age=f?f.age-f.lip:0,side=f?-f.side:0
+const down=f?softStep((age+.1)/.33)*(1-softStep((age-.63)/.61)):0
+const push=f&&!f.out?sin(PI*clamp((age-.68)/.95,0,1)):0
+const rollAir=f&&f.out?sin(PI*clamp(f.age/f.lip,0,1)):0
+if(f){crouch=0;roll=clamp(roll,-.32,.32)}
 rider.position.copy(P);rider.position.y+=j+.045
 rider.rotation.set(tiltX,-a,roll,'YXZ')
 deck.rotation.set(0,-.14-Math.atan2(dx,max(v,.1))-.3*lean,-lean*.24,'YXZ')
 body.position.set(lean*.205,.69-crouch-.09*abs(lean),.04)
 body.rotation.set(-.13-crouch,-.65,-lean*.36,'ZXY');helmet.rotation.y=.5
+if(f){
+ // Board stays attached to the boots as the rider lands on a hip and pushes up.
+ const fold=down*.46+push*.2
+ body.position.set(side*(.48*down+.1*push),max(.218,.69-fold),.09*down)
+ body.rotation.set(-.14-.46*push,-.65+.54*down,-side*(1.46*down+.26*push+.25*rollAir),'ZXY')
+ helmet.rotation.y=.5-.38*down
+ deck.rotation.set(.1*rollAir,-.14+side*(.33*down+.66*rollAir),side*.63*down,'YXZ')
+ rider.rotation.z+=side*.66*rollAir
+ rider.position.y+=.042*down
+}
 for(let [h,k,u,l] of legs){
 let hip=V(.054*h,0,.13*h).applyQuaternion(body.quaternion).add(body.position),foot=V(0,.16,h*.29).applyQuaternion(deck.quaternion)
-k.position.lerpVectors(hip,foot,.5).add(V(.144+crouch*.34,.022,h*.055-.08))
+k.position.lerpVectors(hip,foot,.5).add(V(.144+crouch*.34,.022,h*.055-.08+.19*down))
 bone(u,k.position,hip);bone(l,foot,k.position)}
-for(let [h,o] of arms){o.rotation.z=h*(.7+abs(lean)*.45+crouch)+.3*lean;o.rotation.x=.15+h*.27}
+for(let [h,o] of arms){o.rotation.z=h*(.7+abs(lean)*.45+crouch)+.3*lean;o.rotation.x=.15+h*.27
+if(f){o.rotation.z=h*(.78+rollAir*.96+.46*push)+side*down*.8;o.rotation.x=.15+h*.27+down*1.14-push*.57}}
 shadow.position.copy(P);shadow.position.y+=.06;shadow.rotation.set(tiltX-PI/2,-a,0,'YXZ');shadow.material.opacity=.7/(j+1)
 return P
 }
@@ -539,6 +635,12 @@ else if(state==='play'&&!$('ui').classList.contains('open'))for(let d=dt;d>0&&st
 let P=pose(),intro=state==='intro',range=4.45
 bird+=((scout?1:0)-bird)*(1-exp(-dt*9))
 let look=pos(s+2.6,x*.65,(mobile&&cam.aspect<1?1.01:1.2)+j*.49),camera=pos(s-range,x*.56,2.01+j*.42)
+if(accident){
+ let focus=pos(s,x,.54+.62*j)
+ look.lerp(focus,.56)
+ camera.y+=.56;camera.lerp(pos(s-range,.16*x,2.8+j*.52),.72)
+}
+wipe.style.opacity=scout?0:accident?.out?softStep((.27-crash)/.25):softStep((assist-.55)/.3)
 if(intro&&cam.aspect>1){camera.x-=1.22;look.x-=2.43}
 if(intro&&cam.aspect<1)look.y+=1.12
 if(bird>.001){
@@ -547,16 +649,19 @@ camera.lerp(V(pt.x-11*sin(a),pt.y+z,pt.z+11*cos(a)),bird);look.lerp(pt,bird)}
 if(!follow){follow=camera;aim=look}
 follow.lerp(camera,1-exp(-dt*16));aim.lerp(look,1-exp(-dt*13))
 cam.position.copy(follow);cam.lookAt(aim)
-banking+=((lean*.042+clamp(angle(s+3)-angle(s-2),-.43,.43)*.12+crash*sin(26*crash)*.16)*(1-bird)-banking)*(1-exp(-dt*6));cam.rotateZ(-banking);sky.position.copy(follow)
+banking+=((lean*.042+clamp(angle(s+3)-angle(s-2),-.43,.43)*.12+(accident?.landed?sin(20*(accident.age-accident.lip))*exp(-6*(accident.age-accident.lip))*.12:0))*(1-bird)-banking)*(1-exp(-dt*6));cam.rotateZ(-banking);sky.position.copy(follow)
 let focus=scout?pan:s
 let row=clamp(Math.floor(95-at(focus,1)),0,794);let firstRow=max(0,row-80);snowfield.geometry.setDrawRange(firstRow*744,(min(794,row+108)-firstRow)*744)
 for(let [start,o] of chunks)o.visible=start<focus+(scout?48:mobile?78:104)&&start>focus-76
 crown.visible=caps.visible=bird>.42;if(bird>.42)for(let o of edges)o.visible=false
-if(state==='play'&&!scout)pool.forEach((f,i)=>{f.life-=dt;f.p.y+=f.w*dt;f.w-=dt*7;f.p.x+=f.u*dt;points.setXYZ(i,f.p.x,f.life>0?f.p.y:-3000,f.p.z)})
+if(state==='play'&&!scout&&!$('ui').classList.contains('open'))pool.forEach((f,i)=>{f.life-=dt;f.p.y+=f.w*dt;f.w-=dt*7;f.p.x+=f.u*dt;points.setXYZ(i,f.p.x,f.life>0?f.p.y:-3000,f.p.z)})
 points.needsUpdate=true;flakes.position.copy(P);flakes.position.y+=sin(now*.0007);ghostFrame()
-$('speed').textContent=Math.round(v*3.6);$('time').textContent=clock(t);$('dist').textContent='0'+(seg+1)+' / '+names[seg];$('count').textContent=(record?'Best '+record.time.toFixed(2)+'s  ·  ':'')+Math.floor(100*s/L)+'%';$('rail').style.width=100*s/L+'%';$('tip').textContent=scout?'':held?'已停稳　·　按加速继续':t<until?toast:''
+$('speed').textContent=Math.round((accident?.out&&!accident.landed?accident.speed:v)*3.6);$('time').textContent=clock(t);$('dist').textContent='0'+(seg+1)+' / '+names[seg];$('count').textContent=(record?'Best '+record.time.toFixed(2)+'s  ·  ':'')+Math.floor(100*s/L)+'%';$('rail').style.width=100*s/L+'%';$('tip').textContent=scout?'':held?'已停稳　·　按加速继续':t<until?toast:''
 avg=avg*.95+dt*.05
 if(++counter%(mobile?24:60)===0){let target=clamp(ratio+(avg>.022?-.13:avg<.0172?.055:0),.64,1);if(target!==ratio){ratio=target;size()}}
+cam.updateMatrixWorld()
+sight.value.copy(rider.position);sight.value.y+=.72;sight.value.applyMatrix4(cam.matrixWorldInverse)
+clearance.value=(1-bird)*clamp((abs(x)/width(s)-.51)*3,0,1)*1.6
 renderer.render(scene,cam);requestAnimationFrame(render)}
 requestAnimationFrame(render)
 </script></html>
