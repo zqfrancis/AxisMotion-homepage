@@ -334,9 +334,14 @@ scene.fog = new THREE.Fog(0xd98a63, 70, 230);
 
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 300);
 camera.rotation.order = 'YXZ';
-let yaw = 0, pitch = 0;
+let yaw = 0, pitch = 0.08; // 出生微仰头：节日横幅与广场房子街同框
 const EYE = 1.7;
-const player = new THREE.Vector3(0, EYE, 10); // 出生点：广场南侧，面向房子街
+// 出生点（2026-12-18 Francis 定：往后挪一点，第一眼能看到圣诞快乐横幅）：
+// 广场南侧大道上 (0,29)，距广场中心/节日横幅 (0,6.4,10) 19 米，
+// 手机竖屏横向视野内横幅（含最宽 12.5 的英文长横幅）完整可见；
+// 四条路从广场扇形通向四间屋，出生第一眼动线可读。
+const SPAWN = { x: 0, z: 29 };
+const player = new THREE.Vector3(SPAWN.x, EYE, SPAWN.z);
 camera.position.copy(player);
 
 // 黄昏光：淡紫暮色半球光 + 低角度暖太阳（西边，-X），取代正午顶光
@@ -737,11 +742,47 @@ plaza.position.set(0, 0.02, 10);
 plaza.receiveShadow = true;
 scene.add(plaza);
 
-const path = new THREE.Mesh(new THREE.PlaneGeometry(9, 34), new THREE.MeshLambertMaterial({ color: 0xcbb27f, map: pathTex }));
-path.rotation.x = -Math.PI / 2;
-path.position.set(0, 0.03, -7);
-path.receiveShadow = true;
-scene.add(path);
+// 四条路（2026-12-18 Francis 定：每个房子门口都要有路通到出生点广场）：
+// 道馆走南北主大道（出生点→广场→道馆门口），游戏屋/琴房/工具屋斜路扇形汇入广场。
+// 端点：[门口 x,z, 广场端 x,z, 路宽]；ROADS 供草丛/灌木/花坛避让共用。
+const ROADS = [
+  { name: 'game',  x0: -20, z0: -23, x1: -10,   z1: 4.5,  w: 4.6 },
+  { name: 'dojo',  x0: 0,   z0: -23.5, x1: 0,   z1: 31,   w: 9 },
+  { name: 'piano', x0: 20,  z0: -23, x1: 10,    z1: 4.5,  w: 4.6 },
+  { name: 'tool',  x0: 40,  z0: -23, x1: 11.5,  z1: 14.5, w: 4.6 },
+];
+function distToRoads(x, z) {
+  let best = 1e9;
+  for (const r of ROADS) {
+    const vx = r.x1 - r.x0, vz = r.z1 - r.z0, L2 = vx * vx + vz * vz;
+    const u = Math.max(0, Math.min(1, ((x - r.x0) * vx + (z - r.z0) * vz) / L2));
+    best = Math.min(best, Math.hypot(x - (r.x0 + vx * u), z - (r.z0 + vz * u)) - r.w / 2);
+  }
+  return best; // 负数=在路面内
+}
+const roadEdgeMat = new THREE.MeshLambertMaterial({ color: 0x9a8a6a, map: stoneTex });
+for (const r of ROADS) {
+  const dx = r.x1 - r.x0, dz = r.z1 - r.z0, len = Math.hypot(dx, dz);
+  const tex = pathTex.clone(); tex.repeat.set(r.w / 3, len / 3); tex.needsUpdate = true;
+  const geo = new THREE.PlaneGeometry(r.w, len); geo.rotateX(-Math.PI / 2);
+  const road = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0xcbb27f, map: tex }));
+  road.position.set((r.x0 + r.x1) / 2, 0.045, (r.z0 + r.z1) / 2);
+  road.rotation.y = Math.atan2(dx, dz);
+  road.receiveShadow = true;
+  scene.add(road);
+  // 路缘石：沿两侧每 ~3.6 米一颗，克制点缀、夜间读得出路的走向（主大道已有路灯，不加）
+  if (r.name !== 'dojo') {
+    const ux = dx / len, uz = dz / len, px = -uz, pz = ux;
+    const stoneGeo = new THREE.DodecahedronGeometry(0.22, 0);
+    for (let d = 2.2; d < len - 1.5; d += 3.6) for (const side of [-1, 1]) {
+      const st = new THREE.Mesh(stoneGeo, roadEdgeMat);
+      st.position.set(r.x0 + ux * d + px * side * (r.w / 2 + 0.28), 0.14,
+        r.z0 + uz * d + pz * side * (r.w / 2 + 0.28));
+      st.scale.y = 0.65; st.rotation.y = d * 1.7 + side; st.castShadow = true;
+      scene.add(st);
+    }
+  }
+}
 
 /* 四间房子：沿 z=-28 一字排开，门朝广场(+Z)，都能推门走进去 */
 const HOUSES = [];
@@ -864,14 +905,7 @@ buildHouse({ kind: 'game', zh: '游戏屋', en: 'Game House', roof: 0x4da3ff, bo
 buildHouse({ kind: 'dojo', zh: '道馆', en: 'Dojo', roof: 0x3a3f4a, body: 0xf5f0e6, door: 0xa31616 }, 0);
 buildHouse({ kind: 'piano', zh: '琴房', en: 'Piano Room', roof: 0x6b5a8a, body: 0xfdf8ec, door: 0x3a2c1c }, 20);
 buildHouse({ kind: 'tool', zh: '工具屋', en: 'Tool House', roof: 0x2a9d8f, body: 0xf5f0e6, door: 0x3a2c1c }, 40);
-// 两侧小路
-for (const px of [-20, 20]) {
-  const side = new THREE.Mesh(new THREE.PlaneGeometry(5, 34), new THREE.MeshLambertMaterial({ color: 0xcbb27f, map: pathTex }));
-  side.rotation.x = -Math.PI / 2;
-  side.position.set(px, 0.03, -7);
-  side.receiveShadow = true;
-  scene.add(side);
-}
+// （旧 x=±20 两侧直路没接到广场、工具屋无路，2026-12-18 已由四条扇形路取代，见 ROADS）
 
 // 黄昏路灯：沿主路两侧交错布设，灯头暖光自发光；其中 3 盏带暖色点光源，
 // 在黄昏里形成第二层光（光池落在小路上），不是白天摆件
@@ -1322,6 +1356,7 @@ for (let i = 0; i < 30; i++) {
   const bx = nearHouse ? -26 + rnd() * 72 : (rnd() - 0.5) * 44;
   const bz = nearHouse ? -22.6 + rnd() * 1.6 : 16 + rnd() * 14;
   if (!nearHouse && Math.hypot(bx, bz - 10) < 14.5) continue;
+  if (distToRoads(bx, bz) < 1.2) continue; // 灌木不压四条路与出生点大道
   if (nearHouse && [-20, 0, 20, 40].some(hx => Math.abs(bx - hx) < 3.4)) continue;
   const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55 + rnd() * 0.5, 1),
     new THREE.MeshLambertMaterial({ color: TREE_GREENS[(rnd() * TREE_GREENS.length) | 0], flatShading: true }));
@@ -1332,8 +1367,7 @@ for (let i = 0; i < 30; i++) {
 // ---- 草丛 + 野花：实例化撒布（避开广场/路/房子/湖/城堡/桥） ----
 function scatterOK(x, z) {
   if (Math.hypot(x, z - 10) < 13.6) return false;
-  if (Math.abs(x) < 6 && z > -25 && z < 22) return false;
-  if (Math.abs(Math.abs(x) - 20) < 4 && z > -25 && z < 12) return false;
+  if (distToRoads(x, z) < 1.0) return false; // 草丛野花避开四条路/出生点大道
   if (z > -35 && z < -21 && x > -28 && x < 48) return false;
   if (Math.hypot(x - LAKE.x, z - LAKE.z) < 21.5) return false;
   if (Math.abs(x) < 21 && z < -60) return false;
@@ -1365,7 +1399,7 @@ function scatterOK(x, z) {
     if (placed < 110) { // 广场花坛环
       const a = rnd() * Math.PI * 2, r = 12.1 + rnd() * 1.1;
       x = Math.cos(a) * r; z = 10 + Math.sin(a) * r;
-      if (Math.abs(x) < 5.6 && z < 10) continue;
+      if (distToRoads(x, z) < 0.7) continue; // 花坛环在大道/斜路入口处留缺口
     } else {
       x = (rnd() - 0.5) * 150; z = (rnd() - 0.5) * 150;
       if (!scatterOK(x, z)) continue;
