@@ -105,7 +105,7 @@
   /* menu */
   #menu, #selectPanel {
     position: fixed; inset: 0; z-index: 20; display: none;
-    background: rgba(10,16,32,.92); overflow-y: auto; padding: 24px 18px 40px;
+    background: rgba(10,16,32,.92); touch-action: pan-y; overflow-y: auto; padding: 24px 18px 40px;
   }
   #menu.show, #selectPanel.show { display: block; }
   #menu h2, #selectPanel h2 { text-align: center; font-size: 24px; margin: 8px 0 18px; }
@@ -245,7 +245,12 @@ const APPS = [
     zhDesc: '多角度拍照，本地生成 3D 模型，导出 STL 打印',
     enDesc: 'Snap photos around an object, build a 3D model locally, export STL for printing',
     url: 'https://zqfrancis.github.io/AxisScan/', color: 0xffb020 },
+  { zh: '雪迹世界 · SnowTrace World', en: 'SnowTrace World',
+    zhDesc: '惠斯勒林间单板滑雪 · 8 段雪道、俯视选线与最佳滑行影子',
+    enDesc: 'Ride eight Whistler forest sections, scout lines and race your best ghost.',
+    url: 'snowtrace.html', color: 0x73ffcf },
 ];
+const SNOWTRACE = APPS.findIndex(a => a.url === "snowtrace.html");
 
 const T = {
   zh: { subtitle: '第一人称世界：四间房子，推门进去各有天地',
@@ -1033,6 +1038,7 @@ function interactables() {
       { x: 508, z: -5, r: 3, zh: '打开 Flappy Bird', en: 'Open Flappy Bird', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[4].url },
       { x: 508, z: 0.5, r: 3, zh: '打开 Mini Geometry Dash', en: 'Open Mini Geometry Dash', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[5].url },
       { x: 492, z: 5.5, r: 3, zh: '打开雪舞世界', en: 'Open Snow Dance World', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[7].url },
+      { x: 508, z: 5.5, r: 3, zh: '打开雪迹世界 · SnowTrace World', en: 'Open SnowTrace World', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[SNOWTRACE].url },
       { x: 500, z: 7.0, r: 2.2, zh: '从门口出去', en: 'Exit through the door', btnZh: '出去', btnEn: 'Exit', run: exitRoom },
     ];
   }
@@ -1094,8 +1100,11 @@ function makeTVTexture() {
   g.fillStyle = '#fff'; g.textAlign = 'center';
   g.font = 'bold 42px sans-serif';
   g.fillText(lang === 'zh' ? '游戏屋电视' : 'Game House TV', 256, 58);
-  g.font = '29px sans-serif'; g.fillStyle = '#ffd32a';
-  ['打砖块 Breakout', 'Sketchy Skier', 'Flappy Bird', 'Mini Geometry Dash', '雪舞世界 Snow Dance World'].forEach((n, i) => g.fillText('▶ ' + n, 256, 112 + i * 36));
+  g.font = '26px sans-serif'; g.fillStyle = '#ffd32a';
+  ['打砖块 Breakout', 'Sketchy Skier', 'Flappy Bird', 'Mini Geometry Dash', '雪舞世界 Snow Dance World', '雪迹世界 SnowTrace World'].forEach((n, i) => {
+    if (i === 5) g.fillStyle = '#86ffdc';
+    g.fillText('▶ ' + n, 256, 95 + i * 34);
+  });
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return tex;
 }
 // 生动海报：上半是该游戏的标志性画面（Canvas 手绘），下半是双语标题带。
@@ -1120,7 +1129,27 @@ function makePosterArt(appIdx) {
   g.beginPath(); g.rect(0, 0, 256, 252); g.clip();
   const circle = (x, y, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
   const brick = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); g.strokeStyle = 'rgba(255,255,255,.5)'; g.strokeRect(x, y, w, h); };
-  if (appIdx === 0) { // 打砖块：砖块阵 + 弹球 + 挡板
+  if (appIdx === SNOWTRACE) {
+    const sky = g.createLinearGradient(0,0,0,252);
+    sky.addColorStop(0,'#0c2244'); sky.addColorStop(.53,'#47969e'); sky.addColorStop(1,'#082039');
+    g.fillStyle=sky; g.fillRect(0,0,256,252);
+    circle(185,60,29,'#ffcc97');
+    const shape=(c,p)=>{g.beginPath();p.forEach(([x,y])=>g.lineTo(x,y));g.closePath();g.fillStyle=c;g.fill()};
+    shape('#b8e0e9',[[0,150],[73,51],[118,103],[150,72],[256,143],[256,252],[0,252]]);
+    shape('#51839c',[[73,51],[118,103],[90,90],[96,112],[61,84]]);
+    shape('#effbff',[[0,165],[98,122],[256,139],[256,252],[0,252]]);
+    for(const [x,y,h] of [[12,164,129],[37,159,87],[59,157,58],[79,148,42],[234,162,118],[203,149,73],[180,146,44],[10,233,112],[252,232,134]]){
+      for(let j=0;j<3;j++){const a=y-h+j*h*.22,w=h*(.13+j*.045);
+        shape('#103a50',[[x,a],[x-w,a+h*.54],[x+w,a+h*.54]]);
+        shape('#c8fcf1',[[x,a],[x-w*.7,a+h*.37],[x,a+h*.3],[x+w*.62,a+h*.35]])}
+    }
+    g.lineCap='round';g.strokeStyle='#21bba6';g.lineWidth=5;g.beginPath();g.moveTo(110,132);g.bezierCurveTo(224,148,25,165,113,198);g.quadraticCurveTo(202,226,148,254);g.stroke();
+    const line=(a,b,c,d,w,col)=>{g.strokeStyle=col;g.lineWidth=w;g.beginPath();g.moveTo(a,b);g.lineTo(c,d);g.stroke()};
+    line(107,220,177,209,9,'#082038');line(133,195,124,214,11,'#142941');line(138,194,159,210,11,'#142941');
+    line(127,172,140,193,23,'#ff612e');line(127,174,98,194,9,'#ff612e');line(136,177,163,169,9,'#ff612e');
+    circle(119,156,13,'#112e46');line(108,158,128,155,5,'#65ffca');
+    g.fillStyle='#8affd9';g.font='bold 16px sans-serif';g.textAlign='left';g.fillText('WHISTLER  /  01',14,25);
+  } else if (appIdx === 0) { // 打砖块：砖块阵 + 弹球 + 挡板
     const bc = ['#ff6b6b', '#ffd32a', '#2ed573', '#4da3ff', '#c79bff'];
     for (let r = 0; r < 5; r++) for (let c = 0; c < 6; c++) brick(14 + c * 39, 26 + r * 20, 34, 15, bc[r]);
     circle(128, 185, 10, '#fff'); circle(118, 172, 4, 'rgba(255,255,255,.6)'); circle(108, 160, 3, 'rgba(255,255,255,.4)');
@@ -1331,8 +1360,8 @@ function makePosterArt(appIdx) {
   // 标题带：主标题（当前语言）+ 另一语言小字 + 进入提示
   g.fillStyle = 'rgba(10,16,32,.78)'; g.fillRect(0, 252, 256, 108);
   g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 3; g.strokeRect(4, 256, 248, 100);
-  const main = lang === 'zh' ? app.zh : app.en;
-  const other = lang === 'zh' ? app.en : app.zh;
+  const main = lang === 'zh' ? (appIdx === SNOWTRACE ? '雪迹世界' : app.zh) : app.en;
+  const other = lang === 'zh' ? app.en : (appIdx === SNOWTRACE ? '雪迹世界' : app.zh);
   g.fillStyle = '#fff'; g.textAlign = 'center';
   let fs = 34; g.font = `bold ${fs}px sans-serif`;
   while (g.measureText(main).width > 232 && fs > 18) { fs -= 2; g.font = `bold ${fs}px sans-serif`; }
@@ -1343,13 +1372,13 @@ function makePosterArt(appIdx) {
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return tex;
 }
 
-// ---- 游戏屋室内：落地电视 + 沙发 + 茶几 + 4 张小游戏海报 ----
-// 窗位：北墙偏东避开电视，南墙偏东避开门，西墙窄窗卡在海报间隙，东墙靠南端空位
+// ---- 游戏屋室内：落地电视 + 沙发 + 茶几 + 6 张小游戏海报 ----
+// 窗位：北墙偏东避开电视，南墙偏东避开门，西墙窄窗卡在海报间隙，东墙窄窗位于海报之间
 buildRoom(500, 0, 22, 16, 0x6b4a2f, 0x2a2f45, {
   north: { offset: 7.8, theme: 'castle' },
   south: { offset: 6.8, theme: 'lake' },
   west: { offset: 3.0, w: 1.8, theme: 'mountains' },
-  east: { offset: 5.4, w: 2.0, theme: 'train' },
+  east: { offset: 3.0, w: 1.8, theme: 'train' },
 });
 // 落地电视：黑色边框 + 中柱 + 落地底座（原矮柜换掉）
 const tvFrame = new THREE.Mesh(new THREE.BoxGeometry(6.8, 4.0, 0.18), mat(0x0a0a0a));
@@ -1393,13 +1422,14 @@ for (const [lx, lz] of [[-1.55, -0.6], [1.55, -0.6], [-1.55, 0.6], [1.55, 0.6]])
 }
 const gRug = new THREE.Mesh(new THREE.PlaneGeometry(8, 5), mat(0xa31616));
 gRug.rotation.x = -Math.PI / 2; gRug.position.set(500, 0.06, -3); scene.add(gRug);
-// 5 张生动海报：两侧墙各 2 张 + 西墙南端 1 张雪舞世界，一游一张，带木框，可靠近进入
+// 6 张生动海报：两侧墙各 3 张，一游一张，带木框，可靠近进入
 const gamePosters = [
   { appIdx: 0, side: -1, z: -5 },
   { appIdx: 2, side: -1, z: 0.5 },
   { appIdx: 7, side: -1, z: 5.5 },
   { appIdx: 4, side: 1, z: -5 },
   { appIdx: 5, side: 1, z: 0.5 },
+  { appIdx: SNOWTRACE, side: 1, z: 5.5 },
 ];
 for (const p of gamePosters) {
   const px = 500 + p.side * 11;
@@ -2271,7 +2301,7 @@ document.getElementById('menuClose').addEventListener('click', () => {
   document.getElementById('menu').classList.remove('show');
   if (started && !isTouch) canvas.requestPointerLock();
 });
-const GAME_IDX = [0, 2, 4, 5, 7];
+const GAME_IDX = [0, 2, 4, 5, 7, SNOWTRACE];
 function openGamePanel() {
   const list = document.getElementById('selectList');
   list.innerHTML = '';
@@ -2298,6 +2328,13 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 applyLang();
+if (location.hash === '#game-house') {
+  started = true;
+  document.getElementById('startOverlay').classList.add('hidden');
+  enterRoom('game');
+  player.z = 3.8;
+  openGamePanel();
+}
 </script>
 </body>
 </html>
