@@ -284,8 +284,15 @@ const APPS = [
     zhDesc: '惠斯勒林间单板滑雪 · 8 段雪道、俯视选线与最佳滑行影子',
     enDesc: 'Ride eight Whistler forest sections, scout lines and race your best ghost.',
     url: 'snowtrace.html', color: 0x73ffcf },
+  { zh: '海天公路', en: 'Coastal GT',
+    zhDesc: '驾驶橙色跑车穿越海天公路，挑战竞速赛、计时赛或自由驾驶',
+    enDesc: 'Race along the coast, beat your best time or take a scenic drive.',
+    url: 'coastalgt.html', color: 0xff712c },
 ];
+const COASTAL = APPS.findIndex(a => a.url === 'coastalgt.html');
 const SNOWTRACE = APPS.findIndex(a => a.url === "snowtrace.html");
+// 新游戏放队首。海报、互动入口、电梯和电视共用这份顺序。
+const GAME_IDX = [COASTAL, SNOWTRACE, 7, 5, 4, 2, 0];
 
 const T = {
   zh: { subtitle: '第一人称世界：四间房子，推门进去各有天地',
@@ -1681,16 +1688,15 @@ function interactables() {
       run: () => enterRoom(h.kind) }));
   }
   if (area === 'game') {
-    // 一楼大厅最新 4 张（y=0），二楼客厅早期 2 张 + 电视（y=GY）；每层 ≤4 张
+    // 一楼大厅最新 4 张（y=0），二楼客厅早期 3 张 + 电视（y=GY）；每层 ≤4 张
     return [
       ...elevatorActs('game'),
       { x: 500, z: -6.5, r: 4, y: GY, zh: '走到电视前选游戏', en: 'Step up to the TV to pick a game', btnZh: '选游戏', btnEn: 'Pick', run: openGamePanel },
-      { x: 500, z: -5.0, r: 3.4, y: 0, zh: '打开雪迹世界 · SnowTrace World', en: 'Open SnowTrace World', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[SNOWTRACE].url },
-      { x: 492.2, z: 0.6, r: 3, y: 0, zh: '打开雪舞世界', en: 'Open Snow Dance World', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[7].url },
-      { x: 493, z: 5.2, r: 3, y: 0, zh: '打开 Mini Geometry Dash', en: 'Open Mini Geometry Dash', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[5].url },
-      { x: 507.8, z: -3.2, r: 3, y: 0, zh: '打开 Flappy Bird', en: 'Open Flappy Bird', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[4].url },
-      { x: 492.2, z: 0.6, r: 3, y: GY, zh: '打开打砖块', en: 'Open Breakout', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[0].url },
-      { x: 507.8, z: -3.2, r: 3, y: GY, zh: '打开 Sketchy Skier', en: 'Open Sketchy Skier', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[2].url },
+      ...gamePosters.map(({appIdx, x, z, y, r}) => {
+        const app = APPS[appIdx];
+        return { x, z, y, r, zh: '打开' + app.zh, en: 'Open ' + app.en,
+          btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = app.url };
+      }),
       { x: 500, z: 7.0, r: 2.2, y: 0, zh: '从门口出去', en: 'Exit through the door', btnZh: '出去', btnEn: 'Exit', run: exitRoom },
     ];
   }
@@ -1755,9 +1761,11 @@ function makeTVTexture(titleZh, titleEn, items) {
   const g = cv.getContext('2d');
   g.fillStyle = '#10131f'; g.fillRect(0, 0, 512, 288);
   drawFancy(g, lang === 'zh' ? (titleZh || '游戏屋电视') : (titleEn || 'Game House TV'), 256, 40, 460, 48, '#ffffff');
-  (items || ['打砖块 Breakout', 'Sketchy Skier', 'Flappy Bird', 'Mini Geometry Dash', '雪舞世界 Snow Dance World', '雪迹世界 SnowTrace World']).forEach((n, i, arr) => {
-    drawFancy(g, '▶ ' + n, 256, 88 + i * 34, 460, 30,
-      (i === arr.length - 1 && !items) ? '#86ffdc' : '#ffd32a');
+  const names = items || GAME_IDX.map(i => APPS[i][lang === 'zh' ? 'zh' : 'en']);
+  const gap = Math.min(34, 202 / names.length);
+  names.forEach((n, i) => {
+    drawFancy(g, '▶ ' + n, 256, 80 + i * gap, 460, Math.min(30, gap - 2),
+      (!items && i === 0) ? '#ff995a' : '#ffd32a');
   });
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return tex;
 }
@@ -1771,6 +1779,16 @@ logoImg.onload = () => {
     if (s.logoPoster) { s.mat.map = makePosterArt(8); s.mat.needsUpdate = true; }
   }
 };
+const coastCover = new Image();
+coastCover.onload = () => {
+  for (const entry of signMats) if (entry.coastal) {
+    entry.mat.map.dispose();
+    entry.mat.map = entry.redraw();
+    entry.mat.needsUpdate = true;
+  }
+  for (const key of Object.keys(ELEV_THUMBS)) if (key.startsWith(COASTAL + ':')) delete ELEV_THUMBS[key];
+};
+coastCover.src = 'coastalgt/home0.jpg';
 function makePosterArt(appIdx) {
   const app = APPS[appIdx];
   const cv = document.createElement('canvas'); cv.width = 256; cv.height = 360;
@@ -1783,7 +1801,12 @@ function makePosterArt(appIdx) {
   g.beginPath(); g.rect(0, 0, 256, 252); g.clip();
   const circle = (x, y, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
   const brick = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); g.strokeStyle = 'rgba(255,255,255,.5)'; g.strokeRect(x, y, w, h); };
-  if (appIdx === SNOWTRACE) {
+  if (appIdx === COASTAL) {
+    if (coastCover.naturalWidth) g.drawImage(coastCover, 348, 0, 548, 540, 0, 0, 256, 252);
+    g.fillStyle = '#111d2c'; g.fillRect(0, 0, 256, 45);
+    g.fillStyle = '#fff'; g.font = 'italic 900 30px Arial'; g.fillText('COASTAL', 19, 33);
+    g.fillStyle = '#ff812f'; g.fillText('GT', 181, 33);
+  } else if (appIdx === SNOWTRACE) {
     const sky = g.createLinearGradient(0,0,0,252);
     sky.addColorStop(0,'#0c2244'); sky.addColorStop(.53,'#47969e'); sky.addColorStop(1,'#082039');
     g.fillStyle=sky; g.fillRect(0,0,256,252);
@@ -2184,8 +2207,8 @@ function buildLivingRoom(cx, opts) {
 // 抢占「选楼层」提示，工具屋抢营地助手曾因此让电梯点不到；新海报避开西北电梯区。
 const HOUSE_FLOORS = {
   game: { cx: 500, zh: '游戏屋', en: 'Game House', floors: [
-    { y: 0, apps: [SNOWTRACE, 7, 5, 4] },          // 一楼大厅最新 4 张
-    { y: GY, apps: [0, 2], living: true },          // 二楼客厅（顶楼）
+    { y: 0, apps: GAME_IDX.slice(0, 4) },          // 一楼大厅最新 4 张
+    { y: GY, apps: GAME_IDX.slice(4, 8), living: true },          // 二楼客厅（顶楼）
   ] },
   tool: { cx: 680, zh: '工具屋', en: 'Tool House', floors: [
     { y: 0, apps: [9, 10, 11, 12] },                // 一楼大厅最新 4 张
@@ -2336,8 +2359,6 @@ function updateElevator(dt) {
 }
 
 // ---- 游戏屋室内：两层楼（2026-12-18 Francis 定，规则已推广到所有房子）----
-// 现有 6 个游戏分配：一楼大厅 4 张 = SnowTrace World（最新，北墙正中）/ 雪舞世界 /
-// Mini Geometry Dash / Flappy Bird；二楼客厅 2 张 = 打砖块 / Sketchy Skier（最早两个）+ 电视沙发。
 buildRoom(500, 0, 22, 16, 0x6b4a2f, 0x2a2f45, {
   north: { offset: 7.8, theme: 'castle' },
   south: { offset: 6.8, theme: 'lake' },
@@ -2347,18 +2368,23 @@ buildRoom(500, 0, 22, 16, 0x6b4a2f, 0x2a2f45, {
 buildSecondFloor(500, 'game');
 buildHall(500, 0x7a1f3d);
 buildLivingRoom(500, { y: GY }); // 二楼客厅（顶楼）：电视 + 沙发 + 茶几 + 地毯
-// 海报分配（每层 ≤4）：一楼大厅最新 4 张，二楼客厅早期 2 张
-const gamePosters = [
-  { appIdx: SNOWTRACE, wall: 'north', at: 500, y: 0 },   // 一楼北墙正中，最新
-  { appIdx: 7, wall: 'west', at: 0.6, y: 0 },            // 一楼雪舞世界（南移避电梯口）
-  { appIdx: 5, wall: 'south', at: 493, y: 0 },           // 一楼 Mini Geometry Dash（南墙，避电梯口）
-  { appIdx: 4, wall: 'east', at: -3.2, y: 0 },           // 一楼 Flappy Bird
-  { appIdx: 0, wall: 'west', at: 0.6, y: GY },           // 二楼打砖块（最早，南移避电梯口）
-  { appIdx: 2, wall: 'east', at: -3.2, y: GY },          // 二楼 Sketchy Skier
-];
+// 不占西北电梯区。顶楼北墙留给电视。
+const wallSlots = {
+  north: { at: 500, x: 500, z: -5, r: 3.4 },
+  west:  { at: .6, x: 492.2, z: .6, r: 3 },
+  east:  { at: -3.2, x: 507.8, z: -3.2, r: 3 },
+  south: { at: 493, x: 493, z: 5.2, r: 3 },
+  southRight: { at: 504, x: 504, z: 5.2, r: 2.6 }
+};
+const gamePosters = HOUSE_FLOORS.game.floors.flatMap(({apps, y, living}) =>
+  apps.map((appIdx, i) => {
+    const slot = (living ? ['south','east','west','southRight'] : ['north','east','west','south'])[i];
+    return {appIdx, y, wall: slot === 'southRight' ? 'south' : slot, ...wallSlots[slot]};
+  })
+);
 for (const p of gamePosters) {
   const pMat = new THREE.MeshBasicMaterial({ map: makePosterArt(p.appIdx) });
-  signMats.push({ mat: pMat, redraw: () => makePosterArt(p.appIdx) });
+  signMats.push({ mat: pMat, coastal: p.appIdx === COASTAL, redraw: () => makePosterArt(p.appIdx) });
   const poster = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 3.4), pMat);
   const frame = new THREE.Mesh(new THREE.BoxGeometry(2.7, 3.7, 0.12), mat(0x3a2c1c));
   if (p.wall === 'north') {
@@ -4073,7 +4099,7 @@ document.getElementById('menuClose').addEventListener('click', () => {
   document.getElementById('menu').classList.remove('show');
   if (started && !isTouch) canvas.requestPointerLock();
 });
-const GAME_IDX = [0, 2, 4, 5, 7, SNOWTRACE];
+
 function openAppPanel(idxs, titleZh, titleEn) {
   document.getElementById('selectTitle').textContent = lang === 'zh' ? titleZh : titleEn;
   const list = document.getElementById('selectList');
