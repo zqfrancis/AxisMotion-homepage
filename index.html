@@ -18,11 +18,11 @@
   /* ---------- HUD ---------- */
   #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
   #title {
-    position: absolute; top: 14px; left: 16px;
+    position: absolute; top: 14px; left: 16px; max-width: calc(100vw - 196px);
     font-size: 22px; font-weight: 800; letter-spacing: 1px;
     text-shadow: 0 2px 8px rgba(0,0,0,.45);
   }
-  #title small { display: block; font-size: 12.5px; font-weight: 400; opacity: .9; margin-top: 2px; }
+  #title small { display: block; font-size: 12.5px; font-weight: 400; opacity: .9; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hudbtn {
     pointer-events: auto; cursor: pointer; border: 1px solid rgba(255,255,255,.5);
     background: rgba(0,0,0,.35); color: #fff; border-radius: 999px;
@@ -138,7 +138,7 @@
   #nogl { display: none; color: #fff; font-size: 16px; }
   /* 电影暗角：只压画面四角，不挡 UI（pointer-events none，z 在 HUD 之下） */
   #vignette { position: fixed; inset: 0; z-index: 4; pointer-events: none;
-    background: radial-gradient(ellipse at center, transparent 58%, rgba(8,10,24,.34) 100%); }
+    background: radial-gradient(ellipse 125% 95% at 50% 45%, rgba(8,10,24,0) 62%, rgba(8,10,24,.26) 100%); }
 </style>
 <script type="importmap">
 { "imports": {
@@ -734,9 +734,9 @@ function makeSignTexture(app) {
 }
 function buildHouse(h, x) {
   const z = -28, grp = new THREE.Group();
-  // 游戏屋两层楼（2026-12-18 Francis 定）：墙体加高、二楼一排窗、屋顶抬高；
-  // 长期规则：每层楼游戏海报 ≤4 张，超过就盖新楼层（见室内分配注释与 BACKLOG）
-  const twoStory = h.kind === 'game';
+  // 两层楼外观（游戏屋/工具屋，2026-12-18 Francis 定）：墙体加高、二楼一排窗、屋顶抬高；
+  // 长期规则：每间房子每层楼海报 ≤4 张，超过就盖新楼层，客厅电视永远在顶楼
+  const twoStory = h.kind === 'game' || h.kind === 'tool';
   const wallH = twoStory ? 8.4 : 4.5;
   // 四面墙真开窗洞：正面两扇（门两侧），其余三面各一扇居中；
   // 窗洞后是室内暖光体，白天是深色玻璃感，夜里整屋透暖光
@@ -1143,15 +1143,16 @@ const skyUniforms = {
   bottom: { value: new THREE.Color(0xf08a4e) },
 };
 const skyDome = new THREE.Mesh(
-  new THREE.SphereGeometry(255, 24, 14),
+  new THREE.SphereGeometry(240, 24, 14),
   new THREE.ShaderMaterial({
-    uniforms: skyUniforms, side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: skyUniforms, side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
     vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
     fragmentShader: 'uniform vec3 top; uniform vec3 bottom; varying vec3 vP;' +
       'void main(){ float h = clamp(normalize(vP).y * 1.6 + 0.12, 0.0, 1.0);' +
       ' gl_FragColor = vec4(mix(bottom, top, pow(h, 0.72)), 1.0); }',
   }));
 skyDome.frustumCulled = false;
+skyDome.renderOrder = -10; // 穹顶永远垫底，场景物体后画覆盖
 scene.add(skyDome);
 
 // ---- 光晕 sprite 工厂 ----
@@ -1174,7 +1175,7 @@ for (const hx of [-20, 0, 20, 40]) {
   const g = new THREE.Group(); g.position.set(hx, 0, -28);
   const base = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.75, 7.5), foundationMat);
   base.position.y = 0.37; base.castShadow = true; base.receiveShadow = true; g.add(base);
-  const tall = hx === -20; // 游戏屋两层：角柱/檐口/烟囱随之抬高
+  const tall = hx === -20 || hx === 40; // 游戏屋/工具屋两层：角柱/檐口/烟囱随之抬高
   for (const cx of [-4.95, 4.95]) for (const cz of [-3.45, 3.45]) {
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.34, tall ? 8.4 : 4.5, 0.34), trimWoodMat);
     post.position.set(cx, tall ? 4.2 : 2.25, cz); post.castShadow = true; g.add(post);
@@ -1465,7 +1466,7 @@ function updatePolish(dt, nowMs) {
     const flap = Math.sin(t * 9 + u.ph * 3) * 0.65;
     u.wl.rotation.z = flap; u.wr.rotation.z = -flap;
   }
-  if (area === 'game') roomLight.position.y = player.y + 2.5; // 室内灯跟楼层走
+  if (area === 'game' || area === 'tool') roomLight.position.y = player.y + 2.5; // 室内灯跟楼层走
   // 车轮转动
   for (const w of polish.wheels) w.rotation.z -= trainDir * dt * 9 / 0.52;
 }
@@ -1476,9 +1477,9 @@ let area = 'outside';
 let feetY = 0; // 脚下高度（游戏屋二楼/螺旋梯用，其余区域恒 0） // 'outside' | 'game' | 'dojo' | 'piano' | 'tool'
 const ROOMS = {
   game: { cx: 500, cz: 0, hw: 10.2, hd: 7.2, boxes: [{ x: 500, z: -7.2, hx: 3.5, hz: 1.0, y: 5.2 }, { x: 500, z: 0.5, hx: 2.8, hz: 1.4, y: 5.2 }] },
-  dojo: { cx: 560, cz: 0, hw: 10.2, hd: 7.2, boxes: [{ x: 556, z: -2, hx: 1.8, hz: 0.9 }, { x: 564, z: -2, hx: 1.8, hz: 0.9 }] },
-  piano: { cx: 620, cz: 0, hw: 10.2, hd: 7.2, boxes: [{ x: 620, z: -3, hx: 2.1, hz: 3.1 }, { x: 620, z: 0.8, hx: 1.4, hz: 0.7 }] },
-  tool: { cx: 680, cz: 0, hw: 10.2, hd: 7.2, boxes: [{ x: 680, z: -5.5, hx: 2.3, hz: 0.9 }] },
+  dojo: { cx: 560, cz: 0, hw: 10.2, hd: 7.2, boxes: [{ x: 556, z: -2, hx: 1.8, hz: 0.9 }, { x: 564, z: -2, hx: 1.8, hz: 0.9 }, { x: 562.5, z: 4.6, hx: 1.0, hz: 2.0 }] },
+  piano: { cx: 620, cz: 0, hw: 10.2, hd: 7.2, boxes: [{ x: 620, z: -3, hx: 2.1, hz: 3.1 }, { x: 620, z: 0.8, hx: 1.4, hz: 0.7 }, { x: 614.3, z: 4.6, hx: 1.0, hz: 2.0 }] },
+  tool: { cx: 680, cz: 0, hw: 10.2, hd: 7.2, boxes: [{ x: 680, z: -5.5, hx: 2.3, hz: 0.9, y: 0 }, { x: 680, z: -7.2, hx: 3.5, hz: 1.0, y: 5.2 }, { x: 680, z: 0.5, hx: 2.8, hz: 1.4, y: 5.2 }] },
 };
 const HOUSE_X = { game: -20, dojo: 0, piano: 20, tool: 40 };
 function enterRoom(kind) {
@@ -1519,22 +1520,26 @@ function interactables() {
     return [
       { x: 552, z: -4, r: 3, zh: '打开 WazaLab', en: 'Open WazaLab', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[1].url },
       { x: 568, z: -4, r: 3, zh: '打开 FormBuddy', en: 'Open FormBuddy', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[3].url },
+      { x: 568, z: 4.6, r: 3, zh: '走到电视前选应用', en: 'Step up to the TV to pick an app', btnZh: '选应用', btnEn: 'Pick', run: () => openAppPanel([1, 3], '选个应用', 'Pick an app') },
       { x: 560, z: 7.0, r: 2.2, zh: '从门口出去', en: 'Exit through the door', btnZh: '出去', btnEn: 'Exit', run: exitRoom },
     ];
   }
   if (area === 'tool') {
+    // 一楼大厅最新 4 张（y=0），二楼客厅最早 1 张 + 电视（y=GY）；每层 ≤4 张
     return [
-      { x: 688, z: -2, r: 3, zh: '打开海天雪线', en: 'Open Sea-to-Sky Snowline', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[8].url },
-      { x: 672, z: 3.5, r: 3, zh: '打开客户管理系统', en: 'Open Customer Manager', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[9].url },
-      { x: 688, z: 3.5, r: 3, zh: '打开课程报告', en: 'Open Lesson Card', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[10].url },
-      { x: 672, z: -5.5, r: 3, zh: '打开抢营地助手', en: 'Open Camp Grabber', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[11].url },
-      { x: 688, z: -5.5, r: 3, zh: '打开 AxisScan 3D 扫描', en: 'Open AxisScan 3D Scanner', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[12].url },
-      { x: 680, z: 7.0, r: 2.2, zh: '从门口出去', en: 'Exit through the door', btnZh: '出去', btnEn: 'Exit', run: exitRoom },
+      { x: 680, z: -6.5, r: 4, y: GY, zh: '走到电视前选工具', en: 'Step up to the TV to pick a tool', btnZh: '选工具', btnEn: 'Pick', run: () => openAppPanel([8, 9, 10, 11, 12], '选个工具', 'Pick a tool') },
+      { x: 687.8, z: -3.2, r: 3, y: GY, zh: '打开海天雪线', en: 'Open Sea-to-Sky Snowline', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[8].url },
+      { x: 672, z: 3.5, r: 3, y: 0, zh: '打开客户管理系统', en: 'Open Customer Manager', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[9].url },
+      { x: 687.5, z: 2.2, r: 2.6, y: 0, zh: '打开课程报告', en: 'Open Lesson Card', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[10].url },
+      { x: 672, z: -5.5, r: 3, y: 0, zh: '打开抢营地助手', en: 'Open Camp Grabber', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[11].url },
+      { x: 688, z: -5.5, r: 3, y: 0, zh: '打开 AxisScan 3D 扫描', en: 'Open AxisScan 3D Scanner', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[12].url },
+      { x: 680, z: 7.0, r: 2.2, y: 0, zh: '从门口出去', en: 'Exit through the door', btnZh: '出去', btnEn: 'Exit', run: exitRoom },
     ];
   }
   return [
     { x: 628, z: -2, r: 3, zh: '打开毛豆琴音', en: 'Open MaoDou Piano', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[6].url },
     { x: 620, z: 0.8, r: 3, zh: '坐上琴凳，打开毛豆琴音', en: 'Sit at the bench for MaoDou Piano', btnZh: '开始练琴', btnEn: 'Play', run: () => window.location.href = APPS[6].url },
+    { x: 612, z: 4.6, r: 3, zh: '走到电视前选应用', en: 'Step up to the TV to pick an app', btnZh: '选应用', btnEn: 'Pick', run: () => openAppPanel([6], '选个应用', 'Pick an app') },
     { x: 620, z: 7.0, r: 2.2, zh: '从门口出去', en: 'Exit through the door', btnZh: '出去', btnEn: 'Exit', run: exitRoom },
   ];
 }
@@ -1566,16 +1571,16 @@ function buildRoom(cx, cz, w, d, floorC, wallC, wins, roomH) {
   const door = new THREE.Mesh(new THREE.BoxGeometry(2, 3, 0.2), mat(0x3a2c1c));
   door.position.set(cx, 1.5, cz + d / 2 - 0.25); scene.add(door);
 }
-function makeTVTexture() {
+function makeTVTexture(titleZh, titleEn, items) {
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 288;
   const g = cv.getContext('2d');
   g.fillStyle = '#10131f'; g.fillRect(0, 0, 512, 288);
   g.fillStyle = '#fff'; g.textAlign = 'center';
   g.font = 'bold 42px sans-serif';
-  g.fillText(lang === 'zh' ? '游戏屋电视' : 'Game House TV', 256, 58);
+  g.fillText(lang === 'zh' ? (titleZh || '游戏屋电视') : (titleEn || 'Game House TV'), 256, 58);
   g.font = '26px sans-serif'; g.fillStyle = '#ffd32a';
-  ['打砖块 Breakout', 'Sketchy Skier', 'Flappy Bird', 'Mini Geometry Dash', '雪舞世界 Snow Dance World', '雪迹世界 SnowTrace World'].forEach((n, i) => {
-    if (i === 5) g.fillStyle = '#86ffdc';
+  (items || ['打砖块 Breakout', 'Sketchy Skier', 'Flappy Bird', 'Mini Geometry Dash', '雪舞世界 Snow Dance World', '雪迹世界 SnowTrace World']).forEach((n, i, arr) => {
+    if (i === arr.length - 1 && !items) g.fillStyle = '#86ffdc';
     g.fillText('▶ ' + n, 256, 95 + i * 34);
   });
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return tex;
@@ -1845,62 +1850,38 @@ function makePosterArt(appIdx) {
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return tex;
 }
 
-// ---- 游戏屋室内：两层楼（2026-12-18 Francis 定）----
-// 长期规则：每层楼游戏海报 ≤4 张，超过就盖新楼层；最新游戏在一楼大厅，早期游戏在二楼客厅。
-// 现有 6 个游戏分配：一楼大厅 4 张 = SnowTrace World（最新，北墙正中）/ 雪舞世界 /
-// Mini Geometry Dash / Flappy Bird；二楼客厅 2 张 = 打砖块 / Sketchy Skier（最早两个）+ 电视沙发。
-const GY = 5.2; // 二楼楼面高度
-buildRoom(500, 0, 22, 16, 0x6b4a2f, 0x2a2f45, {
-  north: { offset: 7.8, theme: 'castle' },
-  south: { offset: 6.8, theme: 'lake' },
-  west: { offset: 3.0, w: 1.8, theme: 'mountains' },
-  east: { offset: 3.0, w: 1.8, theme: 'train' },
-}, 11.4);
-// 二楼窗户（避开海报与电视）：东西墙靠南、北墙偏西、南墙偏西，暖光玻璃
-for (const [wx, wz, ry] of [[489.05, 4.6, Math.PI / 2], [510.95, 4.6, -Math.PI / 2],
-                            [492.4, -7.95, 0], [493.2, 7.95, Math.PI]]) {
-  const a = windowAssembly({ x: 0, y: 0, w: 2.2, h: 2.0 }, exteriorGlassMat, true);
-  a.position.set(wx, GY + 3.1, wz); a.rotation.y = ry; scene.add(a);
-}
-// 二楼楼板：西侧大板 + 东侧南北两条，东南角留螺旋梯井口（x 504.2–511, z 0.8–6.8）
-const slabMat = new THREE.MeshLambertMaterial({ color: 0x8a6a42, map: woodTex });
-for (const [sx, sz, sw, sd] of [[496.6, 0, 15.2, 16], [507.6, -3.6, 6.8, 8.8], [507.6, 7.4, 6.8, 1.2]]) {
-  const slab = new THREE.Mesh(new THREE.BoxGeometry(sw, 0.32, sd), slabMat);
-  slab.position.set(sx, GY - 0.16, sz); slab.receiveShadow = true; scene.add(slab);
-  const edge = new THREE.Mesh(new THREE.BoxGeometry(sw, 0.18, 0.18), trimWoodMat);
-  edge.position.set(sx, GY - 0.42, sz + sd / 2 - 0.09); scene.add(edge);
-}
-// 楼板支撑柱（一楼大厅四根木柱，撑起二楼的仪式感）
-for (const [px, pz] of [[492, -5], [492, 5], [503.6, -5], [503.6, 6.4]]) {
-  const col = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.34, GY, 10), trimWoodMat);
-  col.position.set(px, GY / 2, pz); col.castShadow = true; scene.add(col);
-  const cap = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.24, 0.95), trimWoodMat);
-  cap.position.set(px, GY - 0.45, pz); scene.add(cap);
-}
-// 一楼大厅：中央地毯 + 吊灯 + 绿植，进门就是宽敞大厅
-const hallRug = new THREE.Mesh(new THREE.CircleGeometry(4.6, 36),
-  new THREE.MeshLambertMaterial({ color: 0x7a1f3d, map: stoneTex }));
-hallRug.rotation.x = -Math.PI / 2; hallRug.position.set(498.5, 0.05, 0.5); scene.add(hallRug);
-for (const [lx, lz] of [[496, -2.5], [496, 3.5], [501, 0.5]]) {
-  const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.1, 6), mat(0x222222));
-  cord.position.set(lx, GY - 0.85, lz); scene.add(cord);
-  const shade = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.5, 12, 1, true), mat(0xc9a227));
-  shade.position.set(lx, GY - 1.55, lz); scene.add(shade);
-  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), lampGlow);
-  bulb.position.set(lx, GY - 1.72, lz); scene.add(bulb);
-  addGlow(scene, lx, GY - 1.72, lz, 2.2);
-}
-for (const [px, pz] of [[490.6, 6.6], [490.6, -6.6], [503.4, -6.6]]) {
-  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.32, 0.7, 10), mat(0xa3542e));
-  pot.position.set(px, 0.35, pz); scene.add(pot);
-  const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.72, 1),
-    new THREE.MeshLambertMaterial({ color: 0x2f7a4d, flatShading: true }));
-  bush.position.set(px, 1.25, pz); bush.scale.y = 1.25; scene.add(bush);
-}
-// ---- 螺旋楼梯：东南角，中柱 + 18 级木踏步 + 外侧栏杆扶手 ----
-// 底部入口朝南（大厅侧），逆时针上行 270°，顶部向西踏上二楼楼板
-const STAIR = { x: 507.3, z: 3.8, r: 1.95, steps: 18, top: GY };
-{
+
+// ---- 通用楼层构建（2026-12-18 Francis 规则推广到所有房子）----
+// 长期规则：每间房子每层楼海报 ≤4 张，超过就盖新楼层；最新的一楼、早期的往上层放；
+// 客厅+电视永远在顶楼（新盖楼层时客厅电视整体上移）。
+const GY = 5.2; // 二楼楼面高度（各两层房子共用）
+const STAIRS = {}; // area -> 螺旋梯参数，碰撞/支撑面共用
+function buildSecondFloor(cx, areaKey) {
+  // 二楼窗户（避开海报与电视）：东西墙靠南、北墙偏西、南墙偏西，暖光玻璃
+  for (const [wx, wz, ry] of [[cx - 10.95, 4.6, Math.PI / 2], [cx + 10.95, 4.6, -Math.PI / 2],
+                              [cx - 7.6, -7.95, 0], [cx - 6.8, 7.95, Math.PI]]) {
+    const a = windowAssembly({ x: 0, y: 0, w: 2.2, h: 2.0 }, exteriorGlassMat, true);
+    a.position.set(wx, GY + 3.1, wz); a.rotation.y = ry; scene.add(a);
+  }
+  // 二楼楼板：西侧大板 + 东侧南北两条，东南角留螺旋梯井口
+  const slabMat = new THREE.MeshLambertMaterial({ color: 0x8a6a42, map: woodTex });
+  for (const [sx, sz, sw, sd] of [[cx - 3.4, 0, 15.2, 16], [cx + 7.6, -3.6, 6.8, 8.8], [cx + 7.6, 7.4, 6.8, 1.2]]) {
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(sw, 0.32, sd), slabMat);
+    slab.position.set(sx, GY - 0.16, sz); slab.receiveShadow = true; scene.add(slab);
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(sw, 0.18, 0.18), trimWoodMat);
+    edge.position.set(sx, GY - 0.42, sz + sd / 2 - 0.09); scene.add(edge);
+  }
+  // 楼板支撑柱（一楼大厅四根木柱）
+  for (const [px, pz] of [[cx - 8, -5], [cx - 8, 5], [cx + 3.6, -5], [cx + 3.6, 6.4]]) {
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.34, GY, 10), trimWoodMat);
+    col.position.set(px, GY / 2, pz); col.castShadow = true; scene.add(col);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.24, 0.95), trimWoodMat);
+    cap.position.set(px, GY - 0.45, pz); scene.add(cap);
+  }
+  // 螺旋楼梯：东南角，中柱 + 18 级木踏步 + 外侧栏杆扶手；
+  // 底部入口朝南（大厅侧），逆时针上行 270°，顶部向西踏上二楼楼板
+  const STAIR = { x: cx + 7.3, z: 3.8, r: 1.95, steps: 18, top: GY, cx };
+  STAIRS[areaKey] = STAIR;
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, GY + 1.1, 12), trimWoodMat);
   pole.position.set(STAIR.x, (GY + 1.1) / 2, STAIR.z); pole.castShadow = true; scene.add(pole);
   const orb = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), mat(0xc9a227));
@@ -1942,51 +1923,97 @@ const STAIR = { x: 507.3, z: 3.8, r: 1.95, steps: 18, top: GY };
     top.position.set((x0 + x1) / 2, GY + 1.03, (z0 + z1) / 2);
     top.rotation.y = -Math.atan2(z1 - z0, x1 - x0); scene.add(top);
   };
-  balustrade(504.4, 0.95, 510.8, 0.95);
-  balustrade(504.4, 6.65, 510.8, 6.65);
-  balustrade(504.35, 0.95, 504.35, 2.7);
-  balustrade(504.35, 4.9, 504.35, 6.65);
+  balustrade(cx + 4.4, 0.95, cx + 10.8, 0.95);
+  balustrade(cx + 4.4, 6.65, cx + 10.8, 6.65);
+  balustrade(cx + 4.35, 0.95, cx + 4.35, 2.7);
+  balustrade(cx + 4.35, 4.9, cx + 4.35, 6.65);
 }
-// 二楼客厅：落地电视 + 沙发 + 茶几 + 地毯（原一楼客厅整体上移 GY）
-const tvFrame = new THREE.Mesh(new THREE.BoxGeometry(6.8, 4.0, 0.18), mat(0x0a0a0a));
-tvFrame.position.set(500, GY + 2.5, -7.65); scene.add(tvFrame);
-const tvBody = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.6, 0.3), mat(0x111111));
-tvBody.position.set(500, GY + 2.5, -7.6); scene.add(tvBody);
-const tvMat = new THREE.MeshBasicMaterial({ map: makeTVTexture() });
-signMats.push({ tv: true, mat: tvMat });
-const tvScreen = new THREE.Mesh(new THREE.PlaneGeometry(6.0, 3.2), tvMat);
-tvScreen.position.set(500, GY + 2.5, -7.44); scene.add(tvScreen);
-const tvColumn = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.1, 0.6), mat(0x1a1a1a));
-tvColumn.position.set(500, GY + 0.55, -7.6); scene.add(tvColumn);
-const tvBase = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.15, 1.4), mat(0x1a1a1a));
-tvBase.position.set(500, GY + 0.075, -7.6); scene.add(tvBase);
-const sofaC = 0x3a5a9a;
-const sBase = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.7, 2.2), mat(sofaC));
-sBase.position.set(500, GY + 0.35, 0.5); scene.add(sBase);
-const sBack = new THREE.Mesh(new THREE.BoxGeometry(5.5, 1.3, 0.6), mat(sofaC));
-sBack.position.set(500, GY + 1.05, 1.45); scene.add(sBack);
-for (const ax of [-2.45, 2.45]) {
-  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.9, 2.2), mat(sofaC));
-  arm.position.set(500 + ax, GY + 0.75, 0.5); scene.add(arm);
+// 一楼大厅点缀：中央圆地毯 + 吊灯 + 绿植
+function buildHall(cx, rugColor) {
+  const rug = new THREE.Mesh(new THREE.CircleGeometry(4.6, 36),
+    new THREE.MeshLambertMaterial({ color: rugColor, map: stoneTex }));
+  rug.rotation.x = -Math.PI / 2; rug.position.set(cx - 1.5, 0.05, 0.5); scene.add(rug);
+  for (const [lx, lz] of [[cx - 4, -2.5], [cx - 4, 3.5], [cx + 1, 0.5]]) {
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.1, 6), mat(0x222222));
+    cord.position.set(lx, GY - 0.85, lz); scene.add(cord);
+    const shade = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.5, 12, 1, true), mat(0xc9a227));
+    shade.position.set(lx, GY - 1.55, lz); scene.add(shade);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), lampGlow);
+    bulb.position.set(lx, GY - 1.72, lz); scene.add(bulb);
+    addGlow(scene, lx, GY - 1.72, lz, 2.2);
+  }
+  for (const [px, pz] of [[cx - 9.4, 6.6], [cx - 9.4, -6.6], [cx + 3.4, -6.6]]) {
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.32, 0.7, 10), mat(0xa3542e));
+    pot.position.set(px, 0.35, pz); scene.add(pot);
+    const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.72, 1),
+      new THREE.MeshLambertMaterial({ color: 0x2f7a4d, flatShading: true }));
+    bush.position.set(px, 1.25, pz); bush.scale.y = 1.25; scene.add(bush);
+  }
 }
-for (const ax of [-1.8, 0, 1.8]) {
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.25, 1.9), mat(0x4a6cb0));
-  seat.position.set(500 + ax, GY + 0.82, 0.5); scene.add(seat);
-  const back = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.95, 0.28), mat(0x4a6cb0));
-  back.position.set(500 + ax, GY + 1.35, 1.08); back.rotation.x = -0.12; scene.add(back);
+// 客厅：落地电视 + 沙发 + 茶几 + 地毯。本地坐标电视在北墙（z=-7.65）、沙发朝北；
+// opts: { y 楼面高, cz 中心 z, ry 朝向, scale 缩放, sofaC 沙发色, rugC 地毯色,
+//         titleZh/titleEn/items 电视画面 }。客厅永远在顶楼。
+function buildLivingRoom(cx, opts) {
+  const o = opts || {};
+  const grp = new THREE.Group();
+  const tvFrame = new THREE.Mesh(new THREE.BoxGeometry(6.8, 4.0, 0.18), mat(0x0a0a0a));
+  tvFrame.position.set(0, 2.5, -7.65); grp.add(tvFrame);
+  const tvBody = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.6, 0.3), mat(0x111111));
+  tvBody.position.set(0, 2.5, -7.6); grp.add(tvBody);
+  const tvMat = new THREE.MeshBasicMaterial({ map: makeTVTexture(o.titleZh, o.titleEn, o.items) });
+  signMats.push({ mat: tvMat, redraw: () => makeTVTexture(o.titleZh, o.titleEn, o.items) });
+  const tvScreen = new THREE.Mesh(new THREE.PlaneGeometry(6.0, 3.2), tvMat);
+  tvScreen.position.set(0, 2.5, -7.44); grp.add(tvScreen);
+  const tvColumn = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.1, 0.6), mat(0x1a1a1a));
+  tvColumn.position.set(0, 0.55, -7.6); grp.add(tvColumn);
+  const tvBase = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.15, 1.4), mat(0x1a1a1a));
+  tvBase.position.set(0, 0.075, -7.6); grp.add(tvBase);
+  const sofaC = o.sofaC || 0x3a5a9a;
+  const sBase = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.7, 2.2), mat(sofaC));
+  sBase.position.set(0, 0.35, 0.5); grp.add(sBase);
+  const sBack = new THREE.Mesh(new THREE.BoxGeometry(5.5, 1.3, 0.6), mat(sofaC));
+  sBack.position.set(0, 1.05, 1.45); grp.add(sBack);
+  for (const ax of [-2.45, 2.45]) {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.9, 2.2), mat(sofaC));
+    arm.position.set(ax, 0.75, 0.5); grp.add(arm);
+  }
+  const seatC = new THREE.Color(sofaC).offsetHSL(0, 0, 0.07).getHex();
+  for (const ax of [-1.8, 0, 1.8]) {
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.25, 1.9), mat(seatC));
+    seat.position.set(ax, 0.82, 0.5); grp.add(seat);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.95, 0.28), mat(seatC));
+    back.position.set(ax, 1.35, 1.08); back.rotation.x = -0.12; grp.add(back);
+  }
+  for (const [ax, c] of [[-2.05, 0xffd32a], [2.05, 0xff6b6b]]) {
+    const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.25), mat(c));
+    pillow.position.set(ax, 1.15, 1.0); pillow.rotation.z = 0.15; grp.add(pillow);
+  }
+  const tableTop = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.12, 1.5), mat(0x6b4a2f));
+  tableTop.position.set(0, 0.58, -2.5); grp.add(tableTop);
+  for (const [lx, lz] of [[-1.55, -0.6], [1.55, -0.6], [-1.55, 0.6], [1.55, 0.6]]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.52, 0.12), mat(0x3a2c1c));
+    leg.position.set(lx, 0.26, -2.5 + lz); grp.add(leg);
+  }
+  const rug = new THREE.Mesh(new THREE.PlaneGeometry(8, 5), mat(o.rugC || 0xa31616));
+  rug.rotation.x = -Math.PI / 2; rug.position.set(0, 0.06, -3); grp.add(rug);
+  grp.position.set(cx, o.y || 0, o.cz || 0);
+  grp.rotation.y = o.ry || 0;
+  if (o.scale) grp.scale.setScalar(o.scale);
+  scene.add(grp);
 }
-for (const [ax, c] of [[-2.05, 0xffd32a], [2.05, 0xff6b6b]]) {
-  const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.25), mat(c));
-  pillow.position.set(500 + ax, GY + 1.15, 1.0); pillow.rotation.z = 0.15; scene.add(pillow);
-}
-const tableTop = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.12, 1.5), mat(0x6b4a2f));
-tableTop.position.set(500, GY + 0.58, -2.5); scene.add(tableTop);
-for (const [lx, lz] of [[-1.55, -0.6], [1.55, -0.6], [-1.55, 0.6], [1.55, 0.6]]) {
-  const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.52, 0.12), mat(0x3a2c1c));
-  leg.position.set(500 + lx, GY + 0.26, -2.5 + lz); scene.add(leg);
-}
-const gRug = new THREE.Mesh(new THREE.PlaneGeometry(8, 5), mat(0xa31616));
-gRug.rotation.x = -Math.PI / 2; gRug.position.set(500, GY + 0.06, -3); scene.add(gRug);
+
+// ---- 游戏屋室内：两层楼（2026-12-18 Francis 定，规则已推广到所有房子）----
+// 现有 6 个游戏分配：一楼大厅 4 张 = SnowTrace World（最新，北墙正中）/ 雪舞世界 /
+// Mini Geometry Dash / Flappy Bird；二楼客厅 2 张 = 打砖块 / Sketchy Skier（最早两个）+ 电视沙发。
+buildRoom(500, 0, 22, 16, 0x6b4a2f, 0x2a2f45, {
+  north: { offset: 7.8, theme: 'castle' },
+  south: { offset: 6.8, theme: 'lake' },
+  west: { offset: 3.0, w: 1.8, theme: 'mountains' },
+  east: { offset: 3.0, w: 1.8, theme: 'train' },
+}, 11.4);
+buildSecondFloor(500, 'game');
+buildHall(500, 0x7a1f3d);
+buildLivingRoom(500, { y: GY }); // 二楼客厅（顶楼）：电视 + 沙发 + 茶几 + 地毯
 // 海报分配（每层 ≤4）：一楼大厅最新 4 张，二楼客厅早期 2 张
 const gamePosters = [
   { appIdx: SNOWTRACE, wall: 'north', at: 500, y: 0 },   // 一楼北墙正中，最新
@@ -2041,11 +2068,11 @@ const makiPad = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.7, 0.5), mat(0xd9cf
 makiPad.position.set(551.7, 1.35, -2); scene.add(makiPad);
 // 沙袋：东墙边吊挂，铁链 + 袋身 + 底部收口
 const bagChain = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.6, 6), mat(0x444444));
-bagChain.position.set(568.5, 5.2, 2); scene.add(bagChain);
+bagChain.position.set(568.5, 5.2, 0.5); scene.add(bagChain);
 const bagBody = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 1.7, 12), mat(0x7a2a1a));
-bagBody.position.set(568.5, 3.55, 2); scene.add(bagBody);
+bagBody.position.set(568.5, 3.55, 0.5); scene.add(bagBody);
 const bagBottom = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), mat(0x7a2a1a));
-bagBottom.position.set(568.5, 2.7, 2); scene.add(bagBottom);
+bagBottom.position.set(568.5, 2.7, 0.5); scene.add(bagBottom);
 for (const [px, pz] of [[-8, -5], [8, -5], [-8, 5], [8, 5]]) {
   const post = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 6, 10), mat(0x6b4a2f));
   post.position.set(560 + px, 3, pz); scene.add(post);
@@ -2086,6 +2113,9 @@ scroll.position.set(560, 3.2, -7.8); scene.add(scroll);
 // 第二幅字：北墙左侧“礼”字挂轴（礼仪），与“道”并列
 const scroll2 = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 3.9), new THREE.MeshBasicMaterial({ map: makeScrollTexture('礼', '礼仪') }));
 scroll2.position.set(554.5, 3.0, -7.8); scene.add(scroll2);
+// 道馆客厅（顶楼=一层，东南角）：电视靠东墙 + 沙发朝东，沙袋已北移让位
+buildLivingRoom(563, { cz: 4.6, ry: -Math.PI / 2, scale: 0.62, sofaC: 0x7a3a2a, rugC: 0x5a6b4a,
+  titleZh: '道馆电视', titleEn: 'Dojo TV', items: ['WazaLab 空手道教学', 'FormBuddy 动作分析'] });
 
 // ---- 琴房室内：三角琴 + 琴凳 ----
 // 窗位：北墙偏西，南墙偏东避开门，西墙靠南，东墙靠南端避开海报
@@ -2183,17 +2213,26 @@ for (const bx of [-0.9, 0.9]) {
   poster.position.set(px - 0.28, 3, -2); scene.add(poster);
 }
 
-// ---- 工具屋室内：工作台 + 雪板架 + 海天雪线海报 ----
+// 琴房客厅（顶楼=一层，西南角）：电视靠西墙 + 沙发朝西
+buildLivingRoom(614, { cz: 4.6, ry: Math.PI / 2, scale: 0.62, sofaC: 0x6b5a8a, rugC: 0x7a1f1f,
+  titleZh: '琴房电视', titleEn: 'Piano Room TV', items: ['毛豆琴音 MaoDou Piano'] });
+
+// ---- 工具屋室内：两层楼（2026-12-18 规则推广：5 张海报超 4，盖二楼）----
+// 分配：一楼大厅最新 4 张 = 客户管理系统（12/2）/课程报告（12/6）/抢营地助手（12/10）/
+// AxisScan（12/11）；二楼客厅最早 1 张 = 海天雪线（工具屋第一张海报）+ 电视沙发（顶楼）。
 // 窗位：北墙高窗卡在两张海报之间、工作台上方；南墙偏东避开门；
-// 西墙靠南端避开海报与雪板架，东墙靠南端避开两张海报
+// 西墙靠南端避开海报与雪板架，东墙靠南端避开海报与螺旋梯
 buildRoom(680, 0, 22, 16, 0x4a5a6a, 0xeef2f5, {
   north: { offset: 0, y: 4.25, w: 2.8, h: 1.7, theme: 'train' },
   south: { offset: 6.8, theme: 'lake' },
   west: { offset: 6.1, w: 1.9, theme: 'mountains' },
   east: { offset: 6.1, w: 1.9, theme: 'castle' },
-});
-const tRug = new THREE.Mesh(new THREE.PlaneGeometry(8, 5), mat(0x2a9d8f));
-tRug.rotation.x = -Math.PI / 2; tRug.position.set(680, 0.06, -1); scene.add(tRug);
+}, 11.4);
+buildSecondFloor(680, 'tool');
+buildHall(680, 0x1f6b5e);
+buildLivingRoom(680, { y: GY, sofaC: 0x2a7a6e, rugC: 0x2a9d8f,
+  titleZh: '工具屋电视', titleEn: 'Tool House TV',
+  items: ['海天雪线 Sea-to-Sky', '客户管理系统', '课程报告 Lesson Card', '抢营地助手 Camp Grabber', 'AxisScan 3D 扫描'] });
 // 工作台：北墙边，台面 + 四腿 + 雪蜡块 + 刮板
 const tBench = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.14, 1.6), mat(0x6b4a2f));
 tBench.position.set(680, 0.85, -5.5); scene.add(tBench);
@@ -2210,16 +2249,16 @@ for (const [bz, c] of [[-2, 0x22d3ee], [0.5, 0xff6b35]]) {
   const board = new THREE.Mesh(new THREE.BoxGeometry(0.12, 3.4, 0.7), mat(c));
   board.position.set(669.6, 1.7, bz); board.rotation.z = 0.28; scene.add(board);
 }
-// 工具屋墙上海报：东墙海天雪线海报
+// 工具屋墙上海报：二楼东墙海天雪线海报（最早一张上二楼客厅，避开电视）
 {
   const px = 680 + 11;
   const frame = new THREE.Mesh(new THREE.BoxGeometry(0.12, 3.7, 2.7), mat(0x3a2c1c));
-  frame.position.set(px - 0.21, 3, -2); scene.add(frame);
+  frame.position.set(px - 0.21, GY + 2.9, -3.2); scene.add(frame);
   const pMat = new THREE.MeshBasicMaterial({ map: makePosterArt(8) });
   signMats.push({ mat: pMat, redraw: () => makePosterArt(8), logoPoster: true });
   const poster = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 3.4), pMat);
   poster.rotation.y = -Math.PI / 2;
-  poster.position.set(px - 0.28, 3, -2); scene.add(poster);
+  poster.position.set(px - 0.28, GY + 2.9, -3.2); scene.add(poster);
 }
 // 工具屋墙上海报：西墙客户管理系统海报（纸面台账风，与东墙海天雪线相对）
 {
@@ -2731,9 +2770,10 @@ function collide(p) {
         else p.z = b.z + Math.sign(dz || 1) * (b.hz + 0.6);
       }
     }
-    if (area === 'game') { // 螺旋梯中柱不可穿
-      const dx = p.x - STAIR.x, dz = p.z - STAIR.z, d = Math.hypot(dx, dz);
-      if (d < 0.62 && d > 0.001) { p.x = STAIR.x + dx / d * 0.62; p.z = STAIR.z + dz / d * 0.62; }
+    const stair = STAIRS[area];
+    if (stair) { // 螺旋梯中柱不可穿
+      const dx = p.x - stair.x, dz = p.z - stair.z, d = Math.hypot(dx, dz);
+      if (d < 0.62 && d > 0.001) { p.x = stair.x + dx / d * 0.62; p.z = stair.z + dz / d * 0.62; }
     }
     p.x = Math.max(r.cx - r.hw, Math.min(r.cx + r.hw, p.x));
     p.z = Math.max(r.cz - r.hd, Math.min(r.cz + r.hd, p.z));
@@ -2770,7 +2810,7 @@ const promptEl = document.getElementById('prompt');
 const promptText = document.getElementById('promptText');
 const btnEnterEl = document.getElementById('btnEnter');
 const hidePrompt = () => promptEl.classList.remove('show');
-let last = performance.now();
+let last = performance.now(), loopErrLogged = false;
 function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -2789,20 +2829,21 @@ function loop(now) {
     player.z += (-cos * -fz - sin * fx) * speed * dt;
   }
   collide(player);
-  // 脚下高度：游戏屋螺旋梯/二楼楼板为支撑面，平滑升降；走出梯井口边缘自然落下
-  if (area === 'game') {
+  // 脚下高度：两层房子螺旋梯/二楼楼板为支撑面，平滑升降；走出梯井口边缘自然落下
+  const stair = STAIRS[area];
+  if (stair) {
     let support = 0;
-    const sdx = player.x - STAIR.x, sdz = player.z - STAIR.z;
+    const sdx = player.x - stair.x, sdz = player.z - stair.z;
     const sr = Math.hypot(sdx, sdz);
     if (sr > 0.5 && sr < 3.1) {
       let t = ((Math.PI / 2 - Math.atan2(sdz, sdx)) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
       t /= Math.PI * 1.5;
       if (t <= 1.02) support = Math.max(support, Math.min(1, t) * GY);
     }
-    const overSlab = player.x < 504.2 || player.z < 0.8 || player.z > 6.8;
+    const overSlab = player.x < stair.cx + 4.2 || player.z < 0.8 || player.z > 6.8;
     if (overSlab && GY <= feetY + 0.65) support = Math.max(support, GY);
     // 顶部出口过渡带：已在二楼高度时，梯井口边缘一圈仍算楼面，斜着走不掉下去
-    if (feetY > GY - 0.7 && !(player.x > 505.6 && player.z > 1.7 && player.z < 5.9))
+    if (feetY > GY - 0.7 && !(player.x > stair.cx + 5.6 && player.z > 1.7 && player.z < 5.9))
       support = Math.max(support, GY);
     if (support > feetY) feetY = Math.min(support, feetY + dt * 7);
     else feetY = Math.max(support, feetY - dt * 7.5);
@@ -2826,9 +2867,9 @@ function loop(now) {
     btnEnterEl.textContent = lang === 'zh' ? currentAct.btnZh : currentAct.btnEn;
     promptEl.classList.add('show');
   } else promptEl.classList.remove('show');
-  updateTrain(dt);
-  updateEnvironment(dt, now);
-  updatePolish(dt, now);
+  try { updateTrain(dt); } catch (e) { if (!loopErrLogged) { loopErrLogged = true; console.error(e); } }
+  try { updateEnvironment(dt, now); } catch (e) { if (!loopErrLogged) { loopErrLogged = true; console.error(e); } }
+  try { updatePolish(dt, now); } catch (e) { if (!loopErrLogged) { loopErrLogged = true; console.error(e); } }
   renderer.render(scene, camera);
 }
 requestAnimationFrame(loop);
@@ -2900,7 +2941,22 @@ document.getElementById('menuClose').addEventListener('click', () => {
   if (started && !isTouch) canvas.requestPointerLock();
 });
 const GAME_IDX = [0, 2, 4, 5, 7, SNOWTRACE];
+function openAppPanel(idxs, titleZh, titleEn) {
+  document.getElementById('selectTitle').textContent = lang === 'zh' ? titleZh : titleEn;
+  const list = document.getElementById('selectList');
+  list.innerHTML = '';
+  for (const i of idxs) {
+    const a = APPS[i];
+    const el = document.createElement('a');
+    el.className = 'mcard'; el.href = a.url;
+    el.innerHTML = '<b>' + (lang === 'zh' ? a.zh : a.en) + '</b><span>' + (lang === 'zh' ? a.zhDesc : a.enDesc) + '</span>';
+    list.appendChild(el);
+  }
+  document.getElementById('selectPanel').classList.add('show');
+  if (document.pointerLockElement) document.exitPointerLock();
+}
 function openGamePanel() {
+  document.getElementById('selectTitle').textContent = T[lang].selectTitle;
   const list = document.getElementById('selectList');
   list.innerHTML = '';
   for (const i of GAME_IDX) {
