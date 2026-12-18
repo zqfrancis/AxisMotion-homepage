@@ -1793,9 +1793,9 @@ function interactables() {
       { x: 680, z: -6.5, r: 4, y: GY, zh: '走到电视前选工具', en: 'Step up to the TV to pick a tool', btnZh: '选工具', btnEn: 'Pick', run: () => openAppPanel([8, 9, 10, 11, 12], '选个工具', 'Pick a tool') },
       { x: 687.8, z: -3.2, r: 3, y: GY, zh: '打开海天雪线', en: 'Open Sea-to-Sky Snowline', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[8].url },
       { x: 672, z: 3.5, r: 3, y: 0, zh: '打开客户管理系统', en: 'Open Customer Manager', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[9].url },
-      { x: 687.5, z: 2.2, r: 2.6, y: 0, zh: '打开课程报告', en: 'Open Lesson Card', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[10].url },
+      { x: 687.8, z: -3.2, r: 3, y: 0, zh: '打开课程报告', en: 'Open Lesson Card', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[10].url },
       { x: 675.5, z: 5.2, r: 3, y: 0, zh: '打开抢营地助手', en: 'Open Camp Grabber', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[11].url },
-      { x: 688, z: -5.5, r: 3, y: 0, zh: '打开 AxisScan 3D 扫描', en: 'Open AxisScan 3D Scanner', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[12].url },
+      { x: 685.5, z: -5.5, r: 3, y: 0, zh: '打开 AxisScan 3D 扫描', en: 'Open AxisScan 3D Scanner', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[12].url },
       { x: 680, z: 7.0, r: 2.2, y: 0, zh: '从门口出去', en: 'Exit through the door', btnZh: '出去', btnEn: 'Exit', run: exitRoom },
     ];
   }
@@ -2132,7 +2132,7 @@ const STAIRS = {}; // area -> 螺旋梯参数，碰撞/支撑面共用
 function buildSecondFloor(cx, areaKey) {
   // 二楼窗户（避开海报与电视）：东西墙靠南、北墙偏西、南墙偏西，暖光玻璃
   for (const [wx, wz, ry] of [[cx - 10.95, 4.6, Math.PI / 2], [cx + 10.95, 4.6, -Math.PI / 2],
-                              [cx - 7.6, -7.95, 0], [cx - 6.8, 7.95, Math.PI]]) {
+                              [cx - 7.6, -7.95, 0], [cx + 6.8, 7.95, Math.PI]]) { // 南窗偏东：原 cx-6.8 被二楼南墙海报（cx-7）盖住
     const a = windowAssembly({ x: 0, y: 0, w: 2.2, h: 2.0 }, exteriorGlassMat, true);
     a.position.set(wx, GY + 3.1, wz); a.rotation.y = ry; scene.add(a);
   }
@@ -2215,7 +2215,7 @@ function buildHall(cx, rugColor) {
     bulb.position.set(lx, GY - 1.72, lz); scene.add(bulb);
     addGlow(scene, lx, GY - 1.72, lz, 2.2);
   }
-  for (const [px, pz] of [[cx - 9.4, 6.6], [cx - 5.2, -6.7], [cx + 3.4, -6.6]]) { // 西北角留给电梯门
+  for (const [px, pz] of [[cx - 9.4, 6.6], [cx - 3.4, -6.7], [cx + 3.4, -6.6]]) { // 西北角留给电梯门；北墙绿植避开生日蛋糕位 cx-6
     const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.32, 0.7, 10), mat(0xa3542e));
     pot.position.set(px, 0.35, pz); scene.add(pot);
     const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.72, 1),
@@ -2283,6 +2283,25 @@ function buildLivingRoom(cx, opts) {
 // 电梯门与选层菜单自动生成。1 层房子（道馆/琴房）不装电梯，盖到 2 层时在此登记即自动加。
 // 电梯门边不放 app 入口/海报（2026-12-18 Francis 定）：海报互动点离电梯门太近会
 // 抢占「选楼层」提示，工具屋抢营地助手曾因此让电梯点不到；新海报避开西北电梯区。
+/* 海报完整可见（2026-12-18 Francis 定，硬标准，以游戏屋布局为口径）：
+   站在海报正前方正常观看距离，海报整张不被楼梯（踏步/扶手/中柱）、电梯、
+   家具、绿植、电视、窗户、节日装饰遮挡；互动点可达且不被抢占。
+   新海报上墙前必须过遮挡检查，节日装饰永远避让海报（主题层自适应，
+   不许为了装饰挪海报）。安全海报墙面区（相对房间中心 cx，房间 22×16，
+   海报 2.4×3.4、中心高=楼面+2.9、框 2.7×3.7）：
+   - 两层房子一楼：北墙中心 cx（游戏屋）或 cx+5.5（工具屋，工作台东侧）；
+     东墙只用北段 z=-3.2（东南螺旋梯占 x>cx+4.2、z>0.8 象限，东墙 z≥-1.8
+     与南墙 x>cx+1 的海报会被楼梯挡，禁用）；西墙 z=0.6（游戏屋）/3.5（工具屋），
+     西墙 z<-3.2 是西北电梯区禁用；南墙 x=cx-7（门西侧）。
+   - 两层房子二楼：南墙 x=cx-7、东墙 z=-3.2、西墙 z=0.6、南墙 x=cx+4
+     （顶楼北墙留电视；梯井口在东南，南墙东段海报须 x≤cx+4）。
+   - 一层房子：道馆西/东墙 z=-4；琴房东墙 z=-2。新增海报先在同墙
+     找与窗洞、家具、电视框净空 ≥0.15 的位置，没有就盖新楼层。
+   - 通用禁区：东北角节日装饰区（北墙 x>cx+7.8、东墙 z<-4.8 的海报中心
+     会被圣诞树/鞭炮/气球/单板挡）；海报框不得压窗洞；墙面装饰（花环/
+     爱心/福字）不得压海报框，须在框外或框顶 +0.3 以上；地面装饰
+     （蛋糕/圣诞树/丰收桌等）不得落在海报正前方 2.5 米视线锥内。
+   当前 15 张海报位置即按此口径定版（见 BACKLOG「海报安全区」）。 */
 const HOUSE_FLOORS = {
   game: { cx: 500, zh: '游戏屋', en: 'Game House', floors: [
     { y: 0, apps: GAME_IDX.slice(0, 4) },          // 一楼大厅最新 4 张
@@ -2441,7 +2460,7 @@ buildRoom(500, 0, 22, 16, 0x6b4a2f, 0x2a2f45, {
   north: { offset: 7.8, theme: 'castle' },
   south: { offset: 6.8, theme: 'lake' },
   west: { offset: 3.0, w: 1.8, theme: 'mountains' },
-  east: { offset: 3.0, w: 1.8, theme: 'train' },
+  east: { offset: 0.2, w: 1.8, theme: 'train' }, // 东窗 z=-0.2，避开东墙海报 z=-3.2（原 offset 3.0 窗被海报盖住）
 }, 11.4);
 buildSecondFloor(500, 'game');
 buildHall(500, 0x7a1f3d);
@@ -2489,7 +2508,7 @@ buildRoom(560, 0, 22, 16, 0xd9cfa8, 0xe8e0cc, {
   north: { offset: 6.8, theme: 'castle' },
   south: { offset: -6.8, theme: 'mountains' },
   west: { offset: 3.8, theme: 'lake' },
-  east: { offset: 3.8, theme: 'train' },
+  east: { offset: 1.2, theme: 'train' }, // 东窗 z=-1.2，避开东墙海报 z=-4 与沙袋 z=0.5（原 offset 3.8 窗被海报盖住）
 });
 // 榻榻米拼缝：地面上压一层细线格（8 列 × 4 行），不改碰撞与互动
 for (const sx of [551.75, 554.5, 557.25, 560, 562.75, 565.5, 568.25]) {
@@ -2712,16 +2731,17 @@ for (const [bz, c] of [[-2, 0x22d3ee], [0.5, 0xff6b35]]) {
   poster.position.set(px + 0.28, 3, 3.5); scene.add(poster);
 }
 
-// 工具屋墙上海报：东墙课程报告海报（报告卡风，与西墙客户管理系统相对）
+// 工具屋墙上海报：东墙课程报告海报（报告卡风；原 z=3.5 正对东南螺旋梯被踏步扶手遮挡，
+// 2026-12-18 按游戏屋口径挪东墙北段 z=-3.2，楼梯在东南角不挡）
 {
   const px = 680 + 11;
   const frame = new THREE.Mesh(new THREE.BoxGeometry(0.12, 3.7, 2.7), mat(0x3a2c1c));
-  frame.position.set(px - 0.21, 3, 3.5); scene.add(frame);
+  frame.position.set(px - 0.21, 3, -3.2); scene.add(frame);
   const pMat = new THREE.MeshBasicMaterial({ map: makePosterArt(10) });
   signMats.push({ mat: pMat, redraw: () => makePosterArt(10) });
   const poster = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 3.4), pMat);
   poster.rotation.y = -Math.PI / 2;
-  poster.position.set(px - 0.28, 3, 3.5); scene.add(poster);
+  poster.position.set(px - 0.28, 3, -3.2); scene.add(poster);
 }
 // 工具屋墙上海报：南墙抢营地助手海报（夜色帐篷 + 篝火；原北墙西端紧挨电梯口，
 // 互动点抢占「选楼层」导致工具屋电梯点不到，2026-12-18 挪南墙避开电梯）
@@ -2734,15 +2754,16 @@ for (const [bz, c] of [[-2, 0x22d3ee], [0.5, 0xff6b35]]) {
   poster.rotation.y = Math.PI;
   poster.position.set(675.5, 3, 7.74); scene.add(poster);
 }
-// 工具屋墙上海报：北墙 AxisScan 3D 扫描海报（北墙东端，工作台东侧）
+// 工具屋墙上海报：北墙 AxisScan 3D 扫描海报（工作台东侧 x=685.5；原 x=688 太靠东北角，
+// 圣诞树/鞭炮串/气球/单板等节日角落件会挡右下角，2026-12-18 西移避开东北装饰区）
 {
   const pz = -8;
   const frame = new THREE.Mesh(new THREE.BoxGeometry(2.7, 3.7, 0.12), mat(0x3a2c1c));
-  frame.position.set(688, 3, pz + 0.21); scene.add(frame);
+  frame.position.set(685.5, 3, pz + 0.21); scene.add(frame);
   const pMat = new THREE.MeshBasicMaterial({ map: makePosterArt(12) });
   signMats.push({ mat: pMat, redraw: () => makePosterArt(12) });
   const poster = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 3.4), pMat);
-  poster.position.set(688, 3, pz + 0.28); scene.add(poster);
+  poster.position.set(685.5, 3, pz + 0.28); scene.add(poster);
 }
 
 buildElevator('game'); // 游戏屋电梯（2 层，螺旋梯另一侧）
@@ -3141,10 +3162,10 @@ function holOutdoorStrings(g, key, make, n) {
   holParticles(g, key, 260, 0xffffff, 0.3, { x: 0, z: -8, w: 90, d: 80, h: 26 }); // 节日雪花（与天气雪叠加）
   // 每屋大圣诞树（东北角）+ 墙上花环彩灯 + 二楼小树
   for (const r of HOL_ROOMS) {
-    holXmasTree(g, key, r.cx + 9.4, 0, -5.9, 0.88);
+    holXmasTree(g, key, r.cx + 9.4, 0, r.kind === 'dojo' ? -6.6 : -5.9, 0.88); // 道馆东墙海报 z=-4，树收紧东北角避让
     if (r.two) holXmasTree(g, key, r.cx + 9.5, GY, -6.1, 0.6);
     holRoomStrings(g, key, r.cx, r.two, (p, k, x, y, z, i) => holBulb(p, k, x, y, z, i));
-    for (const [wx, wz, ry] of [[r.cx - 10.75, 0.5, Math.PI / 2], [r.cx + 10.75, 5.8, -Math.PI / 2]]) {
+    for (const [wx, wz, ry] of [[r.cx - 10.75, -1.8, Math.PI / 2], [r.cx + 10.75, 5.8, -Math.PI / 2]]) { // 西墙花环避开西墙海报（z=0.6 顶部）
       hAdd(g, hGeo('tor', 0.5, 0.15), hMat(0x1e6b34), wx, 4.9, wz, 0, ry);
       holBulb(g, key, wx + (ry > 0 ? 0.15 : -0.15), 5.4, wz, 0);
     }
@@ -3218,7 +3239,7 @@ function buildBirthday(key, name, main, accent, balloonCols, bannerZh, bannerEn)
     holBanner(g, hx, 4.1, -24.35, 0, 5.6, 1.15, main, '#ffffff',
       '生日快乐 ' + name, 'Happy Birthday ' + name);
   }
-  const cakeSpot = { game: [-6, 6.2], dojo: [-6, 6.2], piano: [6.5, 6.2], tool: [-6, 6.2] };
+  const cakeSpot = { game: [-6, -6.2], dojo: [-6, 6.2], piano: [6.5, 6.2], tool: [-6, -6.2] }; // 游戏屋/工具屋蛋糕原在西南挡南墙海报下半，挪北侧
   for (const r of HOL_ROOMS) {
     holRoomStrings(g, key, r.cx, r.two, balloonStr, 16);
     holBanner(g, r.cx, 4.55, 0.2, 0, 8.2, 1.6, main, '#ffffff', bannerZh, bannerEn, '🎂 ' + name + ' 🎂');
@@ -3229,7 +3250,7 @@ function buildBirthday(key, name, main, accent, balloonCols, bannerZh, bannerEn)
       holBalloon(g, key, r.cx + 9.3 + (i % 2) * 0.55, 2.6 + (i > 1 ? 0.5 : 0), -6.5 + Math.floor(i / 2) * 0.55,
         balloonCols[i % balloonCols.length], 1.0);
     if (key === 'abigail') { // 爱心/星星墙饰 + 粉色花
-      for (const [hx2, hz] of [[-10.75, 0.5], [10.75, 5.8]]) {
+      for (const [hx2, hz] of [[-10.75, -1.8], [10.75, 5.8]]) { // 西墙爱心避开西墙海报顶部
         const heart = hAdd(g, hGeo('sph', 0.42), hMat(0xff5c8a, true), r.cx + hx2, 4.8, hz, 0, 0, 0, 1, 1.1, 0.45);
         holAnim(key, heart, 'twinkle');
         hAdd(g, hGeo('cone', 0.34, 0.55), hMat(0xff5c8a, true), r.cx + hx2, 4.32, hz, Math.PI, 0, 0, 1, 1, 0.45);
@@ -3239,13 +3260,13 @@ function buildBirthday(key, name, main, accent, balloonCols, bannerZh, bannerEn)
           r.cx - 8.6 + i * 0.42, 0.18, 7.3, 0, 0, 0, 1, 0.8, 1);
     } else { // Aaron：单板/双板小装饰靠墙 + 雪山小旗
       for (const [bx, c] of [[9.9, 0x22d3ee], [10.35, 0xff6b35]]) {
-        hAdd(g, hGeo('box', 0.1, 3.1, 0.62), hMat(c), r.cx + bx - 0.6, 1.55, -5.2, 0, 0.3, 0.22);
+        hAdd(g, hGeo('box', 0.1, 3.1, 0.62), hMat(c), r.cx + bx - 0.6, 1.55, r.kind === 'dojo' ? -6.3 : -5.2, 0, 0.3, 0.22); // 道馆单板避开东墙海报
       }
       holString(g, key, r.cx - 9.5, 5.0, 0.2, r.cx + 9.5, 5.0, 0.2, 12, 0.6,
         (p, k, x, y, z, i) => hAdd(p, hGeo('cone', 0.3, 0.55),
           hMat([0x2563eb, 0xffffff, 0xff6b35][i % 3]), x, y - 0.3, z, Math.PI));
     }
-    if (r.two) holCake(g, key, r.cx - 6, GY, 6.2, main === '#ec4899' ? 0xffb6c9 : 0x93c5fd, accent, 0.8);
+    if (r.two) holCake(g, key, r.cx - 6, GY, -6.2, /* 二楼蛋糕同理避开南墙海报 */ main === '#ec4899' ? 0xffb6c9 : 0x93c5fd, accent, 0.8);
   }
 }
 buildBirthday('abigail', 'Abigail', '#ec4899', 0xffd32a,
