@@ -1475,6 +1475,7 @@ function updatePolish(dt, nowMs) {
 /* ============ 三间房子的室内 ============ */
 let area = 'outside';
 let feetY = 0; // 脚下高度（游戏屋二楼/螺旋梯用，其余区域恒 0） // 'outside' | 'game' | 'dojo' | 'piano' | 'tool'
+let stairOn = false, stairT = 0, stairArea = null; // 螺旋梯状态：在梯上时支撑连续、栏杆挡人，不掉下去
 const ROOMS = {
   game: { cx: 500, cz: 0, hw: 10.2, hd: 7.2, boxes: [{ x: 500, z: -7.2, hx: 3.5, hz: 1.0, y: 5.2 }, { x: 500, z: 0.5, hx: 2.8, hz: 1.4, y: 5.2 }] },
   dojo: { cx: 560, cz: 0, hw: 10.2, hd: 7.2, boxes: [{ x: 556, z: -2, hx: 1.8, hz: 0.9 }, { x: 564, z: -2, hx: 1.8, hz: 0.9 }, { x: 562.5, z: 4.6, hx: 1.0, hz: 2.0 }] },
@@ -2829,26 +2830,71 @@ function loop(now) {
     player.z += (-cos * -fz - sin * fx) * speed * dt;
   }
   collide(player);
-  // 脚下高度：两层房子螺旋梯/二楼楼板为支撑面，平滑升降；走出梯井口边缘自然落下
+  // 脚下高度：螺旋梯状态化支撑——在梯上时按角度连续支撑、径向被栏杆/中柱夹住，
+  // 任意走法（贴内圈/贴外栏/斜走/半途停/回头）都不掉下去；只在底部入口与顶部出口离梯。
   const stair = STAIRS[area];
   if (stair) {
-    let support = 0;
-    const sdx = player.x - stair.x, sdz = player.z - stair.z;
-    const sr = Math.hypot(sdx, sdz);
-    if (sr > 0.5 && sr < 3.1) {
-      let t = ((Math.PI / 2 - Math.atan2(sdz, sdx)) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
-      t /= Math.PI * 1.5;
-      if (t <= 1.02) support = Math.max(support, Math.min(1, t) * GY);
+    if (stairArea !== area) { stairOn = false; stairArea = area; }
+    let sdx = player.x - stair.x, sdz = player.z - stair.z;
+    let sr = Math.hypot(sdx, sdz);
+    // 角度 -> 梯程 t（0 底部南侧入口，1 顶部西侧出口）；在梯上时按上一帧展开，避免跨界跳变
+    let rawT = ((Math.PI / 2 - Math.atan2(sdz, sdx)) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 1.5);
+    let t = rawT;
+    if (stairOn) {
+      for (const cand of [rawT - 4 / 3, rawT + 4 / 3])
+        if (Math.abs(cand - stairT) < Math.abs(t - stairT)) t = cand;
     }
-    const overSlab = player.x < stair.cx + 4.2 || player.z < 0.8 || player.z > 6.8;
-    if (overSlab && GY <= feetY + 0.65) support = Math.max(support, GY);
-    // 顶部出口过渡带：已在二楼高度时，梯井口边缘一圈仍算楼面，斜着走不掉下去
-    if (feetY > GY - 0.7 && !(player.x > stair.cx + 5.6 && player.z > 1.7 && player.z < 5.9))
-      support = Math.max(support, GY);
-    if (support > feetY) feetY = Math.min(support, feetY + dt * 7);
-    else feetY = Math.max(support, feetY - dt * 7.5);
+    const candH = Math.max(0, Math.min(1, t)) * GY;
+    // 上梯判定：踏步环带内、且踏面高度与脚下接近（从大厅踏上低阶或从二楼踏上顶阶；
+    // 在梯下穿行时踏面远高于脚下，不误吸上梯）
+    if (!stairOn && sr > 0.45 && sr < 3.05 && t <= 1.04 && Math.abs(candH - feetY) < 1.05) {
+      stairOn = true; stairT = t;
+    }
+    let support = 0;
+    if (stairOn) {
+      stairT = t;
+      support = candH;
+      // 栏杆/中柱夹持：径向限制在踏步环带内；仅底部/顶部出口扇区放宽以便离梯
+      const exitSector = t < 0.07 || t > 0.93;
+      const rMax = exitSector ? 3.7 : 2.52, rMin = 0.62;
+      if (sr > rMax || sr < rMin) {
+        const cl = Math.max(rMin, Math.min(rMax, sr));
+        if (sr > 0.001) { player.x = stair.x + sdx / sr * cl; player.z = stair.z + sdz / sr * cl; }
+        sdx = player.x - stair.x; sdz = player.z - stair.z; sr = Math.hypot(sdx, sdz);
+      }
+      // 离梯：底部走回大厅地面 / 顶部踏上二楼楼板
+      const overSlab = player.x < stair.cx + 4.2 || player.z < 0.8 || player.z > 6.8;
+      if (t < 0.07 && sr > 2.95 && feetY < 0.6) { stairOn = false; support = 0; }
+      else if (t > 0.93 && overSlab && feetY > GY - 0.85) { stairOn = false; support = GY; }
+      else if (t > 1.04 && feetY > GY - 0.85) { stairOn = false; support = GY; }
+      else if (t < -0.04 && feetY < 0.6) { stairOn = false; support = 0; }
+    }
+    if (!stairOn) {
+      // 二楼楼面支撑；梯井口有栏杆碰撞（见下），站在边缘不误掉
+      const overSlab = player.x < stair.cx + 4.2 || player.z < 0.8 || player.z > 6.8;
+      if (overSlab && GY <= feetY + 0.65) support = Math.max(support, GY);
+      if (feetY > GY - 0.7 && !(player.x > stair.cx + 5.6 && player.z > 1.7 && player.z < 5.9))
+        support = Math.max(support, GY);
+      // 二楼梯井口栏杆碰撞：北/南/西缘（西缘中间留顶部出口），在二楼高度时挡人
+      if (feetY > GY - 1.1) {
+        const segs = [[stair.cx + 4.4, 0.95, stair.cx + 10.8, 0.95],
+                      [stair.cx + 4.4, 6.65, stair.cx + 10.8, 6.65],
+                      [stair.cx + 4.35, 0.95, stair.cx + 4.35, 2.7],
+                      [stair.cx + 4.35, 4.9, stair.cx + 4.35, 6.65]];
+        for (const [x0, z0, x1, z1] of segs) {
+          const vx = x1 - x0, vz = z1 - z0, L2 = vx * vx + vz * vz;
+          const u = Math.max(0, Math.min(1, ((player.x - x0) * vx + (player.z - z0) * vz) / L2));
+          const qx = x0 + vx * u, qz = z0 + vz * u;
+          const ddx = player.x - qx, ddz = player.z - qz, dd = Math.hypot(ddx, ddz);
+          if (dd < 0.55 && dd > 0.001) { player.x = qx + ddx / dd * 0.55; player.z = qz + ddz / dd * 0.55; }
+        }
+      }
+    }
+    // 高度跟随：上梯时跟随速度足够快（贴内圈转得快也不滞后坠落），下梯平滑
+    if (support > feetY) feetY = Math.min(support, feetY + dt * 11);
+    else feetY = Math.max(support, feetY - dt * (stairOn ? 11 : 7.5));
     player.y = EYE + feetY;
-  } else { feetY = 0; player.y = EYE; }
+  } else { feetY = 0; player.y = EYE; stairOn = false; stairArea = null; }
   camera.position.copy(player);
   camera.rotation.y = yaw; camera.rotation.x = pitch;
   // 互动点（门、电视、海报、琴凳、出口）
