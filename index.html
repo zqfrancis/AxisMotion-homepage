@@ -746,19 +746,58 @@ scene.add(path);
 /* 四间房子：沿 z=-28 一字排开，门朝广场(+Z)，都能推门走进去 */
 const HOUSES = [];
 const signMats = []; // 语言切换时重画
+// ---- 花体字 + 横幅适配（2026-12-18 Francis：横幅花体、宽度适配文字、反面空白同色）----
+// 英文优雅花体/手写体栈（iOS: Snell Roundhand/Apple Chancery，Windows: Brush/Segoe Script），
+// 中文楷体/行楷栈（iOS: Kaiti SC/STKaiti，Windows: KaiTi）；混排靠逐字回退。
+const FONT_SCRIPT = '"Snell Roundhand","Brush Script MT","Segoe Script","Apple Chancery","Kaiti SC","STKaiti","KaiTi","DFKai-SB",cursive,serif';
+const FONT_KAI = '"Kaiti SC","STKaiti","KaiTi","DFKai-SB","Snell Roundhand","Brush Script MT","Segoe Script",serif';
+function fancyFont(size, text) {
+  return size + 'px ' + (/[\u3400-\u9fff]/.test(text || '') ? FONT_KAI : FONT_SCRIPT);
+}
+// 按实际测量宽度缩字号，保证文字完整不裁切（两侧留白由 maxW 控制）
+function fitFancyFont(g, text, maxW, start, min) {
+  let fs = start; g.font = fancyFont(fs, text);
+  while (g.measureText(text).width > maxW && fs > (min || 16)) { fs -= 2; g.font = fancyFont(fs, text); }
+  return fs;
+}
+function drawFancy(g, text, x, y, maxW, start, fill, min) {
+  const fs = fitFancyFont(g, text, maxW, start, min);
+  g.save(); g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = Math.max(2, fs * 0.06); g.shadowOffsetY = fs * 0.04;
+  g.lineWidth = Math.max(1, fs * 0.03); g.strokeStyle = 'rgba(0,0,0,.25)';
+  g.strokeText(text, x, y); g.fillStyle = fill; g.fillText(text, x, y); g.restore();
+  return fs;
+}
+// 横幅反面：同底色同边框的空白面（无字，任何角度看不到镜像字）
+function blankBoardTex(bg, fg, cw, ch) {
+  const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+  const g = cv.getContext('2d');
+  g.fillStyle = bg; g.fillRect(0, 0, cw, ch);
+  const m = Math.max(6, Math.min(cw, ch) * 0.055);
+  g.strokeStyle = fg; g.lineWidth = Math.max(3, Math.min(cw, ch) * 0.045);
+  g.strokeRect(m, m, cw - 2 * m, ch - 2 * m);
+  g.lineWidth = Math.max(1.5, Math.min(cw, ch) * 0.018);
+  g.strokeRect(m * 1.9, m * 1.9, cw - 3.8 * m, ch - 3.8 * m);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return tex;
+}
+// 双面牌：正面带字材质、反面空白同色、侧边同底色（Box 六面材质，正面=+Z）
+function doubleSidedBoard(w, h, frontMat, bg, fg, depth) {
+  const edge = new THREE.MeshBasicMaterial({ color: new THREE.Color(bg) });
+  const long = 512, cw = w >= h ? long : Math.max(96, Math.round(long * w / h));
+  const ch = w >= h ? Math.max(96, Math.round(long * h / w)) : long;
+  const back = new THREE.MeshBasicMaterial({ map: blankBoardTex(bg, fg, cw, ch) });
+  return new THREE.Mesh(new THREE.BoxGeometry(w, h, depth || 0.09),
+    [edge, edge, edge, edge, frontMat, back]);
+}
 function makeSignTexture(app) {
   const cv = document.createElement('canvas');
   cv.width = 512; cv.height = 256;
   const g = cv.getContext('2d');
   g.fillStyle = '#7a4a21'; g.fillRect(0, 0, 512, 256);
   g.strokeStyle = '#e8c48a'; g.lineWidth = 10; g.strokeRect(12, 12, 488, 232);
-  g.fillStyle = '#fff'; g.textAlign = 'center';
-  g.font = 'bold 64px sans-serif';
-  g.fillText(lang === 'zh' ? app.zh : app.en, 256, 108);
-  g.font = '28px sans-serif'; g.fillStyle = '#ffd32a';
-  g.fillText(lang === 'zh' ? app.en : app.zh, 256, 162);
-  g.font = 'bold 30px sans-serif'; g.fillStyle = '#fff';
-  g.fillText(lang === 'zh' ? '走近按 E 进入 →' : 'Walk up, press E →', 256, 212);
+  drawFancy(g, lang === 'zh' ? app.zh : app.en, 256, 82, 440, 72, '#ffffff');
+  drawFancy(g, lang === 'zh' ? app.en : app.zh, 256, 150, 440, 40, '#ffd32a');
+  drawFancy(g, lang === 'zh' ? '走近按 E 进入 →' : 'Walk up, press E →', 256, 208, 440, 38, '#ffffff');
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -801,9 +840,9 @@ function buildHouse(h, x) {
   }
   const door = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.8, 0.25), mat(h.door));
   door.position.set(0, 1.4, 3.6); grp.add(door);
-  const signMat = new THREE.MeshBasicMaterial({ map: makeSignTexture(h), side: THREE.DoubleSide });
+  const signMat = new THREE.MeshBasicMaterial({ map: makeSignTexture(h) });
   signMats.push({ app: h, mat: signMat });
-  const board = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 3.2), signMat);
+  const board = doubleSidedBoard(6.4, 3.2, signMat, '#7a4a21', '#e8c48a', 0.12);
   board.position.set(0, 3.6, 5.4); grp.add(board);
   for (const px of [-2.8, 2.8]) {
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2.4, 8), mat(0x5a3a1e));
@@ -997,13 +1036,9 @@ function makeCastleSign() {
   const g = cv.getContext('2d');
   g.fillStyle = '#4a3b28'; g.fillRect(0, 0, 512, 256);
   g.strokeStyle = '#e8c48a'; g.lineWidth = 10; g.strokeRect(12, 12, 488, 232);
-  g.fillStyle = '#fff'; g.textAlign = 'center';
-  g.font = 'bold 64px sans-serif';
-  g.fillText(lang === 'zh' ? '魔法城堡' : 'Magic Castle', 256, 108);
-  g.font = '28px sans-serif'; g.fillStyle = '#ffd32a';
-  g.fillText(lang === 'zh' ? 'Magic Castle' : '魔法城堡', 256, 162);
-  g.font = 'bold 30px sans-serif'; g.fillStyle = '#fff';
-  g.fillText(lang === 'zh' ? '魔法世界地标' : 'Landmark of the magic world', 256, 212);
+  drawFancy(g, lang === 'zh' ? '魔法城堡' : 'Magic Castle', 256, 82, 440, 72, '#ffffff');
+  drawFancy(g, lang === 'zh' ? 'Magic Castle' : '魔法城堡', 256, 150, 440, 40, '#ffd32a');
+  drawFancy(g, lang === 'zh' ? '魔法世界地标' : 'Landmark of the magic world', 256, 208, 440, 38, '#ffffff');
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return tex;
 }
 const castle = new THREE.Group();
@@ -1053,9 +1088,9 @@ for (const lx of [-1.9, 1.9]) {
   const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.5, 0.15), winMat);
   lamp.position.set(lx, 4 + 3.2, 6.8); castle.add(lamp);
 }
-const cSignMat = new THREE.MeshBasicMaterial({ map: makeCastleSign(), side: THREE.DoubleSide });
+const cSignMat = new THREE.MeshBasicMaterial({ map: makeCastleSign() });
 signMats.push({ castle: true, mat: cSignMat });
-const cBoard = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 3.2), cSignMat);
+const cBoard = doubleSidedBoard(6.4, 3.2, cSignMat, '#4a3b28', '#e8c48a', 0.12);
 cBoard.position.set(0, 3.4, 9.5); castle.add(cBoard);
 for (const px of [-2.8, 2.8]) {
   const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2.2, 8), mat(0x5a3a1e));
@@ -1609,13 +1644,10 @@ function makeTVTexture(titleZh, titleEn, items) {
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 288;
   const g = cv.getContext('2d');
   g.fillStyle = '#10131f'; g.fillRect(0, 0, 512, 288);
-  g.fillStyle = '#fff'; g.textAlign = 'center';
-  g.font = 'bold 42px sans-serif';
-  g.fillText(lang === 'zh' ? (titleZh || '游戏屋电视') : (titleEn || 'Game House TV'), 256, 58);
-  g.font = '26px sans-serif'; g.fillStyle = '#ffd32a';
+  drawFancy(g, lang === 'zh' ? (titleZh || '游戏屋电视') : (titleEn || 'Game House TV'), 256, 40, 460, 48, '#ffffff');
   (items || ['打砖块 Breakout', 'Sketchy Skier', 'Flappy Bird', 'Mini Geometry Dash', '雪舞世界 Snow Dance World', '雪迹世界 SnowTrace World']).forEach((n, i, arr) => {
-    if (i === arr.length - 1 && !items) g.fillStyle = '#86ffdc';
-    g.fillText('▶ ' + n, 256, 95 + i * 34);
+    drawFancy(g, '▶ ' + n, 256, 88 + i * 34, 460, 30,
+      (i === arr.length - 1 && !items) ? '#86ffdc' : '#ffd32a');
   });
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return tex;
 }
@@ -1874,13 +1906,9 @@ function makePosterArt(appIdx) {
   g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 3; g.strokeRect(4, 256, 248, 100);
   const main = lang === 'zh' ? (appIdx === SNOWTRACE ? '雪迹世界' : app.zh) : app.en;
   const other = lang === 'zh' ? app.en : (appIdx === SNOWTRACE ? '雪迹世界' : app.zh);
-  g.fillStyle = '#fff'; g.textAlign = 'center';
-  let fs = 34; g.font = `bold ${fs}px sans-serif`;
-  while (g.measureText(main).width > 232 && fs > 18) { fs -= 2; g.font = `bold ${fs}px sans-serif`; }
-  g.fillText(main, 128, 292);
-  g.font = '21px sans-serif'; g.fillStyle = '#ffd32a'; g.fillText(other, 128, 320);
-  g.font = 'bold 19px sans-serif'; g.fillStyle = '#fff';
-  g.fillText(lang === 'zh' ? '靠近按 E 进入 →' : 'Walk up, press E →', 128, 346);
+  drawFancy(g, main, 128, 282, 232, 38, '#ffffff', 18);
+  drawFancy(g, other, 128, 316, 232, 24, '#ffd32a', 14);
+  drawFancy(g, lang === 'zh' ? '靠近按 E 进入 →' : 'Walk up, press E →', 128, 344, 232, 22, '#ffffff', 14);
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return tex;
 }
 
@@ -2061,13 +2089,17 @@ function makeElevatorSign(floorNo) {
   g.fillStyle = '#141a26'; g.fillRect(0, 0, 512, 150);
   g.strokeStyle = '#c9a227'; g.lineWidth = 6; g.strokeRect(6, 6, 500, 138);
   g.fillStyle = '#ffd32a'; g.beginPath(); g.arc(78, 75, 52, 0, 7); g.fill();
-  g.fillStyle = '#222'; g.font = 'bold 64px sans-serif'; g.textAlign = 'center';
-  g.fillText(String(floorNo), 78, 98);
-  g.fillStyle = '#fff'; g.textAlign = 'left';
-  g.font = 'bold 54px sans-serif';
-  g.fillText(lang === 'zh' ? '电梯' : 'Elevator', 155, 82);
-  g.font = '30px sans-serif'; g.fillStyle = '#9fb0d0';
-  g.fillText(lang === 'zh' ? 'Elevator · 选楼层' : 'Pick a floor', 157, 124);
+  g.fillStyle = '#222'; g.font = 'bold 64px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(String(floorNo), 78, 78);
+  const t1 = lang === 'zh' ? '电梯' : 'Elevator';
+  const fs1 = fitFancyFont(g, t1, 330, 58, 30);
+  g.save(); g.textAlign = 'left'; g.textBaseline = 'middle';
+  g.shadowColor = 'rgba(0,0,0,.4)'; g.shadowBlur = 3; g.fillStyle = '#fff';
+  g.fillText(t1, 152, 56); g.restore();
+  const t2 = lang === 'zh' ? 'Elevator · 选楼层' : 'Pick a floor';
+  fitFancyFont(g, t2, 330, 34, 20);
+  g.save(); g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = '#9fb0d0';
+  g.fillText(t2, 154, 112); g.restore();
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return tex;
 }
 function buildElevator(areaKey) {
@@ -2115,7 +2147,7 @@ function buildElevator(areaKey) {
     // 门楣招牌（楼层号 + 电梯/Elevator，中英随语言重绘）+ 指示灯（夜里发光）
     const signMat = new THREE.MeshBasicMaterial({ map: makeElevatorSign(idx + 1) });
     signMats.push({ mat: signMat, redraw: () => makeElevatorSign(idx + 1) });
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 0.73), signMat);
+    const sign = doubleSidedBoard(2.5, 0.73, signMat, '#141a26', '#c9a227', 0.07);
     sign.rotation.y = Math.PI / 2; sign.position.set(cx - 10.38, y + 4.18, ELEV_Z); scene.add(sign);
     for (const lz of [ELEV_Z - 1.05, ELEV_Z + 1.05]) {
       const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), lampGlow);
@@ -2292,9 +2324,8 @@ function makeScrollTexture(ch, sub) {
   const g = cv.getContext('2d');
   g.fillStyle = '#f5efe0'; g.fillRect(0, 0, 256, 384);
   g.strokeStyle = '#8a7a5a'; g.lineWidth = 6; g.strokeRect(10, 10, 236, 364);
-  g.fillStyle = '#222'; g.textAlign = 'center';
-  g.font = 'bold 180px serif'; g.fillText(ch || '道', 128, 220);
-  g.font = '34px sans-serif'; g.fillText(sub || '空手道', 128, 300);
+  drawFancy(g, ch || '道', 128, 168, 200, 190, '#222222');
+  drawFancy(g, sub || '空手道', 128, 308, 200, 42, '#444444');
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return tex;
 }
 const scroll = new THREE.Mesh(new THREE.PlaneGeometry(3, 4.5), new THREE.MeshBasicMaterial({ map: makeScrollTexture('道', '空手道') }));
@@ -2619,20 +2650,46 @@ function holBulb(parent, key, x, y, z, i) {
   holAnim(key, b, 'twinkle');
 }
 function holBanner(parent, x, y, z, ry, w, h, bg, fg, textZh, textEn, sub) {
-  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 256;
+  // 宽度适配：先按花体实际测量两语文案，长文自动加宽横幅（上限原宽 1.5 倍/12.5），
+  // 再在纹理内按测量缩字号——双保险，文字完整不裁切、不拉伸。
+  const vertical = h > w * 1.4; // 春联竖幅不加宽
+  let bw = w;
+  if (!vertical) {
+    const meas = document.createElement('canvas').getContext('2d');
+    const tw = t => { meas.font = fancyFont(100, t); return meas.measureText(t).width; };
+    const frac = sub ? 0.44 : 0.54; // 主字号占横幅高比例
+    const needAspect = Math.max(tw(textZh), tw(textEn)) * frac / 88; // 文字占宽 ≤88%
+    bw = Math.min(Math.max(w, h * needAspect), w * 1.5, 12.5);
+  }
+  // 纹理画布与几何同宽高比，长边 1024，文字不变形
+  const cw = bw >= h ? 1024 : Math.max(192, Math.round(1024 * bw / h));
+  const ch = bw >= h ? Math.max(160, Math.round(1024 * h / bw)) : 1024;
+  const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
   const draw = () => {
     const g = cv.getContext('2d');
-    g.fillStyle = bg; g.fillRect(0, 0, 1024, 256);
-    g.strokeStyle = fg; g.lineWidth = 12; g.strokeRect(14, 14, 996, 228);
-    g.fillStyle = fg; g.textAlign = 'center';
-    g.font = 'bold 104px sans-serif';
-    g.fillText(lang === 'zh' ? textZh : textEn, 512, sub ? 128 : 158);
-    if (sub) { g.font = 'bold 54px sans-serif'; g.fillText(sub, 512, 208); }
+    g.fillStyle = bg; g.fillRect(0, 0, cw, ch);
+    const mgn = Math.max(6, Math.min(cw, ch) * 0.055);
+    g.strokeStyle = fg; g.lineWidth = Math.max(3, Math.min(cw, ch) * 0.045);
+    g.strokeRect(mgn, mgn, cw - 2 * mgn, ch - 2 * mgn);
+    g.lineWidth = Math.max(1.5, Math.min(cw, ch) * 0.018);
+    g.strokeRect(mgn * 1.9, mgn * 1.9, cw - 3.8 * mgn, ch - 3.8 * mgn);
+    const text = lang === 'zh' ? textZh : textEn;
+    if (vertical) { // 竖幅：单字居中大字，多字竖排
+      const chars = [...text];
+      const step = Math.min(ch * 0.8 / chars.length, cw * 1.15);
+      chars.forEach((c, i) => drawFancy(g, c, cw / 2,
+        ch / 2 + (i - (chars.length - 1) / 2) * step, cw * 0.78, cw * 0.72, fg));
+    } else {
+      drawFancy(g, text, cw / 2, sub ? ch * 0.4 : ch * 0.52, cw * 0.88,
+        ch * (sub ? 0.44 : 0.54), fg);
+      if (sub) drawFancy(g, sub, cw / 2, ch * 0.78, cw * 0.8, ch * 0.27, fg);
+    }
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return tex;
   };
-  const m = new THREE.MeshBasicMaterial({ map: draw(), side: THREE.DoubleSide });
+  const m = new THREE.MeshBasicMaterial({ map: draw() });
   signMats.push({ mat: m, redraw: draw });
-  const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
+  // 双面：正面带字、反面同底色同边框空白，室内外横幅同标准，看不到镜像字
+  const p = doubleSidedBoard(bw, h, m, bg, fg, 0.07);
   p.position.set(x, y, z); p.rotation.y = ry; parent.add(p); return p;
 }
 // 大圣诞树：分层树冠 + 彩灯串 + 星星顶 + 礼物盒（s=缩放，室内约 1，广场 1.8）
