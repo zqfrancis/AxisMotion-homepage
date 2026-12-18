@@ -960,7 +960,9 @@ buildHouse({ kind: 'tool', zh: '工具屋', en: 'Tool House', roof: 0x2a9d8f, bo
 // 在黄昏里形成第二层光（光池落在小路上），不是白天摆件
 const lampGlow = new THREE.MeshBasicMaterial({ color: 0xffd76a });
 const lampLightPos = [];
-const LAMP_SPOTS = [[5.2, 8], [-5.2, 0], [5.2, -8], [-5.2, -16], [5.2, -24]]; // 基础设施：路灯坐标唯一出处，主题层只读引用
+// 路灯左右成对镜像（2026-12-18 Francis：右侧与左侧对称，左格局为模板）；
+// z=-20 避开道馆灯笼柱/招牌柱，不再与门口灯具挤成一团。
+const LAMP_SPOTS = [[5.2, 8], [-5.2, 8], [5.2, -8], [-5.2, -8], [5.2, -20], [-5.2, -20]]; // 基础设施：路灯坐标唯一出处，主题层只读引用
 for (const [lx, lz] of LAMP_SPOTS) {
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 3.0, 8), mat(0x2e2a26));
   pole.position.set(lx, 1.5, lz); pole.castShadow = true; scene.add(pole);
@@ -968,7 +970,7 @@ for (const [lx, lz] of LAMP_SPOTS) {
   head.position.set(lx, 3.2, lz); scene.add(head);
   const cap = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.35, 4), mat(0x2e2a26));
   cap.position.set(lx, 3.6, lz); cap.rotation.y = Math.PI / 4; scene.add(cap);
-  if (lz === 8 || lz === -8 || lz === -24) lampLightPos.push([lx, lz]);
+  if (lz === 8 || lz === -20) lampLightPos.push([lx, lz]); // 两端成对点光源（共 4 盏），中间一对只发光不打光，控手机性能
 }
 const lampLights = [];
 for (const [lx, lz] of lampLightPos) {
@@ -1384,35 +1386,65 @@ function bench(x, z, ry) {
       new THREE.MeshLambertMaterial({ color: 0x8a6a42, map: woodTex }));
     slat.position.set(0, 0.58, -0.24 + i * 0.24); slat.castShadow = true; g.add(slat);
   }
+  // 椅背立柱：连接椅腿/椅面与椅背板（原模型无立柱，侧面看椅背悬空分离，
+  // 2026-12-18 Francis 真机截图指出；立柱与椅背同倾角，一体不错位）
+  for (const sx of [-0.85, 0.85]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.0, 0.12), mat(0x2e2a26));
+    post.position.set(sx, 0.92, -0.35); post.rotation.x = -0.16; post.castShadow = true; g.add(post);
+  }
   for (let i = 0; i < 2; i++) {
     const back = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.2, 0.08),
       new THREE.MeshLambertMaterial({ color: 0x8a6a42, map: woodTex }));
-    back.position.set(0, 0.95 + i * 0.34, -0.36); back.rotation.x = -0.16; g.add(back);
+    back.position.set(0, 0.95 + i * 0.34, -0.36); back.rotation.x = -0.16; back.castShadow = true; g.add(back);
   }
   g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
 }
-// 长椅位置（2026-12-18 干涉修复）：广场两把原在 (±6.8,12)，正压广场圣诞树
-// 树冠与礼物盒；南移到广场南缘朝向广场中心，与七套节日中心件、气球拱、
-// 四条路全部错开。BENCH_SPOTS 供碰撞注册共用。
+// 长椅位置（2026-12-18 Francis 真机反馈：椅子挡路、右侧与左侧对称）：
+// 广场两把原在广场铺装南缘 (±6.4,17.4)，东南把正处广场→工具屋路口的
+// 通行面上挡路；现移到围栏外南侧左右镜像的休憩台 (±6.8,22.6)，朝广场
+// 中心，花坛/围栏在台前留对称开口、石板小径连回广场，完全退出通行区。
+// 大道长椅由错位单把改为左右成对 (±6.8,-6/-14)。BENCH_SPOTS 供碰撞共用。
 const BENCH_SPOTS = [
-  [6.4, 17.4, -2.43], [-6.4, 17.4, 2.43], // 广场南缘，朝广场中心
-  [6.8, -6, -Math.PI / 2], [-6.8, -14, Math.PI / 2], // 大道两侧，朝大道
-  [34, 6, Math.PI / 1.6], // 湖边方向
+  [6.8, 22.6, -2.64], [-6.8, 22.6, 2.64], // 广场南休憩台，镜像对称，朝广场中心
+  [6.8, -6, -Math.PI / 2], [-6.8, -6, Math.PI / 2], // 大道成对，朝大道
+  [6.8, -14, -Math.PI / 2], [-6.8, -14, Math.PI / 2],
+  [34, 6, Math.PI / 1.6], // 湖边方向（目的地长椅，非广场对称组）
 ];
 for (const [bx, bz, bry] of BENCH_SPOTS) bench(bx, bz, bry);
-// 广场南侧弧形栅栏（留出主路口；工具屋斜路穿过东南弧，路口一带柱子全跳过，
-// 原有 3 根立在工具屋路面上、1 根贴路缘，2026-12-18 干涉修复）
+// 长椅石板垫：每把椅子脚下圆形石板，位置是设计好的落点不是随手摆
+const benchPadMat = new THREE.MeshLambertMaterial({ color: 0xd9c08a, map: stoneTex });
+for (const [bx, bz] of BENCH_SPOTS) {
+  const pad = new THREE.Mesh(new THREE.CircleGeometry(1.6, 24), benchPadMat);
+  pad.rotation.x = -Math.PI / 2; pad.position.set(bx, 0.04, bz);
+  pad.receiveShadow = true; scene.add(pad);
+}
+// 休憩台小径：广场铺装 → 穿过花坛/围栏开口 → 长椅垫，左右镜像
+for (const [bx, bz] of BENCH_SPOTS.slice(0, 2)) {
+  const dx = bx, dz = bz - 10, dl = Math.hypot(dx, dz), ux = dx / dl, uz = dz / dl;
+  const pathGeo = new THREE.PlaneGeometry(1.5, 3.9); pathGeo.rotateX(-Math.PI / 2);
+  const path = new THREE.Mesh(pathGeo, benchPadMat);
+  path.position.set(ux * 12.25, 0.052, 10 + uz * 12.25); // 高度层：垫 .04 / 小径 .052 / 路肩 .055，防闪烁
+  path.rotation.y = Math.atan2(ux, uz);
+  path.receiveShadow = true; scene.add(path);
+}
+// 广场南侧弧形栅栏：以广场中轴左右镜像生成（δ 为偏离正南的角度，
+// 2026-12-18 Francis：右侧与左侧对称）。缺口只有三类且规则对称：
+// 主大道口（δ 起点即避开）、休憩台开口（台前 2 米内不立柱）、
+// 工具屋斜路穿过东南弧的路口（distToRoads 避让，路在哪缺口在哪）。
 const FENCE_SPOTS = [];
-for (let i = 0; i <= 22; i++) {
-  const a = Math.PI * (0.08 + i * 0.038);
-  const fx = Math.cos(a) * 13.4, fz = 10 + Math.sin(a) * 13.4;
-  if (Math.abs(fx) < 5.6) continue;
-  if (distToRoads(fx, fz) < 1.05) continue; // 不立在路面/衔接盘上
-  FENCE_SPOTS.push([fx, fz]);
-  const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.95, 0.14), trimWoodMat);
-  post.position.set(fx, 0.48, fz); post.castShadow = true; scene.add(post);
-  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.22, 4), trimWoodMat);
-  tip.position.set(fx, 1.05, fz); tip.rotation.y = Math.PI / 4; scene.add(tip);
+for (let k = 0; k < 8; k++) {
+  const delta = 0.48 + k * 0.12;
+  for (const side of [-1, 1]) {
+    const a = Math.PI / 2 + side * delta;
+    const fx = Math.cos(a) * 13.4, fz = 10 + Math.sin(a) * 13.4;
+    if (distToRoads(fx, fz) < 1.05) continue; // 不立在路面/衔接盘上
+    if (BENCH_SPOTS.slice(0, 2).some(([bx, bz]) => Math.hypot(fx - bx, fz - bz) < 2.0)) continue; // 休憩台开口
+    FENCE_SPOTS.push([fx, fz]);
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.95, 0.14), trimWoodMat);
+    post.position.set(fx, 0.48, fz); post.castShadow = true; scene.add(post);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.22, 4), trimWoodMat);
+    tip.position.set(fx, 1.05, fz); tip.rotation.y = Math.PI / 4; scene.add(tip);
+  }
 }
 // ---- 基础设施碰撞注册（与主题无关，8 种主题状态下完全一致）：
 // 长椅/路灯/围栏/树/石头/招牌柱/道馆灯笼柱，看得见的物件穿不过。
@@ -1423,23 +1455,35 @@ for (const [tx, tz] of TREE_SPOTS) CIRCLES.push({ x: tx, z: tz, r: 0.55 });
 for (const [rx, rz, rr] of ROCK_SPOTS) CIRCLES.push({ x: rx, z: rz, r: rr });
 for (const [sx, sz] of SIGN_POSTS) CIRCLES.push({ x: sx, z: sz, r: 0.22 });
 for (const lx of [-4.9, 4.9]) CIRCLES.push({ x: lx, z: -23.4, r: 0.22 }); // 道馆灯笼柱
-// 灌木丛：压扁的二十面体，大小深浅不一，沿房子街与广场
-for (let i = 0; i < 30; i++) {
-  const nearHouse = i < 16;
-  const bx = nearHouse ? -26 + rnd() * 72 : (rnd() - 0.5) * 44;
-  const bz = nearHouse ? -22.6 + rnd() * 1.6 : 16 + rnd() * 14;
-  if (!nearHouse && Math.hypot(bx, bz - 10) < 14.5) continue;
-  if (distToRoads(bx, bz) < 1.7) continue; // 灌木（半径约 1.05）不压四条路与出生点大道
-  if (nearHouse && [-20, 0, 20, 40].some(hx => Math.abs(bx - hx) < 6.9)) continue; // 门前整片留空，避节日门前件
-  const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55 + rnd() * 0.5, 1),
-    new THREE.MeshLambertMaterial({ color: TREE_GREENS[(rnd() * TREE_GREENS.length) | 0], flatShading: true }));
+// 灌木丛：压扁的二十面体。房子街一排随房子布局；广场南侧成对镜像
+// （2026-12-18 Francis：右侧与左侧对称），同大小同色、旋转镜像，
+// 任一侧压路/压休憩台整对跳过。
+function addBush(bx, bz, r, col, rot) {
+  const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1),
+    new THREE.MeshLambertMaterial({ color: col, flatShading: true }));
   bush.position.set(bx, 0.42, bz); bush.scale.y = 0.72;
-  bush.rotation.y = rnd() * 3; bush.castShadow = true; scene.add(bush);
+  bush.rotation.y = rot; bush.castShadow = true; scene.add(bush);
+}
+for (let i = 0; i < 16; i++) {
+  const bx = -26 + rnd() * 72, bz = -22.6 + rnd() * 1.6;
+  if (distToRoads(bx, bz) < 1.7) continue; // 灌木（半径约 1.05）不压四条路与出生点大道
+  if ([-20, 0, 20, 40].some(hx => Math.abs(bx - hx) < 6.9)) continue; // 门前整片留空，避节日门前件
+  addBush(bx, bz, 0.55 + rnd() * 0.5, TREE_GREENS[(rnd() * TREE_GREENS.length) | 0], rnd() * 3);
+}
+for (let i = 0; i < 7; i++) {
+  const bx = 6 + rnd() * 16, bz = 16 + rnd() * 14;
+  const r = 0.55 + rnd() * 0.5, col = TREE_GREENS[(rnd() * TREE_GREENS.length) | 0], rot = rnd() * 3;
+  const clear = (x, z) => Math.hypot(x, z - 10) >= 14.5 && distToRoads(x, z) >= 1.7 &&
+    BENCH_SPOTS.every(([wx, wz]) => Math.hypot(x - wx, z - wz) >= 2.6);
+  if (!clear(bx, bz) || !clear(-bx, bz)) continue;
+  addBush(bx, bz, r, col, rot);
+  addBush(-bx, bz, r, col, -rot);
 }
 
 // ---- 草丛 + 野花：实例化撒布（避开广场/路/房子/湖/城堡/桥） ----
 function scatterOK(x, z) {
   if (Math.hypot(x, z - 10) < 13.6) return false;
+  if (BENCH_SPOTS.some(([bx, bz]) => Math.hypot(x - bx, z - bz) < 1.9)) return false; // 不长进长椅石板垫
   if (distToRoads(x, z) < 1.0) return false; // 草丛野花避开四条路/出生点大道
   if (z > -35 && z < -21 && x > -28 && x < 48) return false;
   if (Math.hypot(x - LAKE.x, z - LAKE.z) < 21.5) return false;
@@ -1467,38 +1511,71 @@ function scatterOK(x, z) {
   const bloom = new THREE.InstancedMesh(new THREE.SphereGeometry(0.1, 7, 6),
     new THREE.MeshLambertMaterial({ color: 0xffffff }), 300);
   placed = 0; guard = 0;
-  while (placed < 300 && guard++ < 4000) {
-    let x, z;
-    if (placed < 110) { // 广场花坛环
-      const a = rnd() * Math.PI * 2, r = 12.1 + rnd() * 1.1;
-      x = Math.cos(a) * r; z = 10 + Math.sin(a) * r;
-      if (distToRoads(x, z) < 1.1) continue; // 花坛环在大道/斜路入口处留缺口
-    } else {
-      x = (rnd() - 0.5) * 150; z = (rnd() - 0.5) * 150;
-      if (!scatterOK(x, z)) continue;
-    }
-    dummy.position.set(x, 0.3 + rnd() * 0.18, z);
+  const putBloom = (x, y, z, sc, col) => {
+    dummy.position.set(x, y, z);
     dummy.rotation.set(0, 0, 0);
-    const sc = 0.8 + rnd() * 0.9; dummy.scale.set(sc, sc, sc);
+    dummy.scale.set(sc, sc, sc);
     dummy.updateMatrix(); bloom.setMatrixAt(placed, dummy.matrix);
-    bloom.setColorAt(placed, new THREE.Color(FLOWER_COLS[(rnd() * FLOWER_COLS.length) | 0]));
+    bloom.setColorAt(placed, new THREE.Color(col));
     placed++;
+  };
+  // 广场花坛环野花左右成对镜像（同色同大小；任一侧压路口/休憩台开口整对跳过）
+  while (placed < 110 && guard++ < 4000) {
+    const a = rnd() * Math.PI * 2, r = 12.1 + rnd() * 1.1;
+    const x = Math.cos(a) * r, z = 10 + Math.sin(a) * r;
+    const clear = (fx, fz) => distToRoads(fx, fz) >= 1.1 &&
+      BENCH_SPOTS.slice(0, 2).every(([bx, bz]) => Math.hypot(fx - bx, fz - bz) >= 2.4);
+    if (!clear(x, z) || !clear(-x, z)) continue; // 花坛环在大道/斜路入口与休憩台开口处留缺口
+    const y = 0.3 + rnd() * 0.18, sc = 0.8 + rnd() * 0.9;
+    const col = FLOWER_COLS[(rnd() * FLOWER_COLS.length) | 0];
+    putBloom(x, y, z, sc, col);
+    putBloom(-x, y, z, sc, col);
+  }
+  guard = 0;
+  while (placed < 300 && guard++ < 4000) {
+    const x = (rnd() - 0.5) * 150, z = (rnd() - 0.5) * 150;
+    if (!scatterOK(x, z)) continue;
+    putBloom(x, 0.3 + rnd() * 0.18, z, 0.8 + rnd() * 0.9,
+      FLOWER_COLS[(rnd() * FLOWER_COLS.length) | 0]);
   }
   bloom.count = placed; scene.add(bloom);
-  // 广场花坛土圈：分段铺设，四条路入口处留缺口（原整圈土带切过工具屋路口，
-  // 2026-12-18 干涉修复）。RingGeometry 旋转后世界坐标 x=cosθ·r, z=10-sinθ·r。
+  // 广场花坛土圈：分段铺设（段位本身左右镜像），四条路入口与休憩台
+  // 小径处留缺口（原整圈土带切过工具屋路口，2026-12-18 干涉修复；
+  // 休憩台开口左右对称）。RingGeometry 旋转后 x=cosθ·r, z=10-sinθ·r。
   const bedMat = mat(0x5a4630);
   const BED_SEGS = 48;
   for (let i = 0; i < BED_SEGS; i++) {
     const th = (i + 0.5) / BED_SEGS * Math.PI * 2;
     const mx = Math.cos(th) * 12.6, mz = 10 - Math.sin(th) * 12.6;
     if (distToRoads(mx, mz) < 0.9) continue; // 路口缺口
+    if (BENCH_SPOTS.slice(0, 2).some(([bx, bz]) => Math.hypot(mx - bx, mz - bz) < 2.2)) continue; // 休憩台开口
     const seg = new THREE.Mesh(
       new THREE.RingGeometry(11.7, 13.5, 4, 1, i / BED_SEGS * Math.PI * 2, Math.PI * 2 / BED_SEGS * 1.03),
       bedMat);
     seg.rotation.x = -Math.PI / 2; seg.position.set(0, 0.045, 10);
     seg.receiveShadow = true; scene.add(seg);
   }
+  // 花坛石边：内外两圈小石收口，土圈与草皮/铺装衔接不再突兀（截图右侧
+  // 土带切口生硬）；角度左右镜像，路口与休憩台开口处同步留缺口。
+  const edge = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.17, 0),
+    new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), 240);
+  let ei = 0;
+  for (const [ringR, off] of [[11.55, 0], [13.65, 0.034]]) {
+    for (let i = 0; i < 92 && ei < 240; i++) {
+      const a = off + i / 92 * Math.PI * 2;
+      const x = Math.cos(a) * ringR, z = 10 + Math.sin(a) * ringR;
+      if (distToRoads(x, z) < 0.75) continue;
+      if (BENCH_SPOTS.slice(0, 2).some(([bx, bz]) => Math.hypot(x - bx, z - bz) < 2.0)) continue;
+      dummy.position.set(x, 0.09, z);
+      dummy.rotation.set(0, i * 1.7 + ringR, 0);
+      const sc = 0.85 + ((i * 37) % 10) / 28;
+      dummy.scale.set(sc, sc * 0.55, sc);
+      dummy.updateMatrix(); edge.setMatrixAt(ei, dummy.matrix);
+      edge.setColorAt(ei, new THREE.Color(0x9a8a6a).offsetHSL(0, 0, ((i * 53) % 10 - 5) / 160));
+      ei++;
+    }
+  }
+  edge.count = ei; edge.receiveShadow = true; scene.add(edge);
 }
 
 // ---- 彩旗串：横跨主路两道，随风摆 ----
