@@ -227,6 +227,7 @@
 import * as THREE from 'three';
 
 /* ============ 应用数据：和原来卡片页同一批入口 ============ */
+const COASTAL_URL = 'coastalgt.html?v=b4950a89';
 const APPS = [
   { zh: '打砖块', en: 'Breakout',
     zhDesc: '经典打砖块：掉落道具、连击倍率、多血量砖块',
@@ -287,9 +288,9 @@ const APPS = [
   { zh: '海天公路', en: 'Coastal GT',
     zhDesc: '驾驶橙色跑车穿越海天公路，挑战竞速赛、计时赛或自由驾驶',
     enDesc: 'Race along the coast, beat your best time or take a scenic drive.',
-    url: 'coastalgt.html', color: 0xff712c },
+    url: COASTAL_URL, color: 0xff712c },
 ];
-const COASTAL = APPS.findIndex(a => a.url === 'coastalgt.html');
+const COASTAL = APPS.findIndex(a => a.url === COASTAL_URL);
 const SNOWTRACE = APPS.findIndex(a => a.url === "snowtrace.html");
 // 新游戏放队首。海报、互动入口、电梯和电视共用这份顺序。
 const GAME_IDX = [COASTAL, SNOWTRACE, 7, 5, 4, 2, 0];
