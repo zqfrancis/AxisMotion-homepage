@@ -54,6 +54,12 @@ article *{touch-action:pan-y}article label{margin:8px 0;font-size:14px}article>b
 @media(max-height:550px){header{top:3%}footer{bottom:2%}h2{margin-bottom:3vh}section{top:51%}button{min-height:34px;font-size:12px}#modes button{min-height:28px}.primary{min-height:38px}header button{width:36px}article{width:85%;padding:12px 20px}article label{display:inline-flex;margin-right:14px;gap:5px}article>button{width:31%;margin-right:1%}p{margin:6px 0;font-size:12px}h3{font-size:20px}#quality button{min-height:27px}}
 @media(max-aspect-ratio:1/1){body{background-position:70% center}#menu{background:linear-gradient(#091722b8,transparent 46%,transparent 58%,#081728ef 88%)}section{top:14%;transform:none;bottom:13%;width:90vw}h1{font-size:15vw;line-height:1}h1 br{display:none}h1 span{margin-left:.18em}h2{font-size:14px}#start,#modes{position:absolute;bottom:0;width:100%}#modes{bottom:calc(10vh + 6px)}footer small,#progress{display:none}#speedo{bottom:23%;left:19%;text-align:left}#drive button{font-size:14px;margin:0 2px;min-width:13vw}#fly{font-size:11px;white-space:normal;width:90vw}}
 @media(max-height:550px) and (orientation:landscape){#speedo{bottom:max(2%,env(safe-area-inset-bottom));display:flex;align-items:center;flex-direction:column;gap:0}#speedo[hidden]{display:none}#speedo small{font-size:9px}#km{font-size:29px}#revs{width:85px;height:3px}#gear{font-size:14px}#fly{font-size:11px;bottom:3%}}
+.tools{display:flex;align-items:center;gap:7px}
+.tools #pause{margin:0}
+#driveAudio{width:44px;min-height:44px;padding:0}
+#driveAudio[aria-pressed=true],#audio[aria-pressed=true]{color:#ffaf75;background:#22190de6}
+@media(max-width:730px){#progress{top:110%;width:100%;left:0}.tools{gap:4px}#camera{padding:0 8px;font-size:12px}}
+@media(max-height:550px){#driveAudio{min-height:38px;width:38px}.tools button{min-height:38px}article label{margin:4px 7px 4px 0}}
 </style></head>
 <body>
 <canvas id="screenGL"></canvas>
@@ -70,7 +76,7 @@ article *{touch-action:pan-y}article label{margin:8px 0;font-size:14px}article>b
 <div id="hud" hidden>
 <div id="strip"><div><label id="rank"></label><b id="timer">00:00.00</b></div>
 <div id="progress"><div></div></div>
-<div class="tools"><button id="camera">追尾　C</button><button id="pause">Ⅱ</button></div></div>
+<div class="tools"><button id="driveAudio" aria-label="全部静音"></button><button id="camera">追尾　C</button><button id="pause">Ⅱ</button></div></div>
 <div id="message"></div>
 <div id="speedo"><div><b id="km">0</b><em id="gear">1</em></div><div id="revs"><div></div></div><small>KM/H　　<span id="rem"></span></small></div>
 <div id="drive"><div><button data-k="left">❮</button><button data-k="right">❯</button></div>
@@ -82,8 +88,9 @@ article *{touch-action:pan-y}article label{margin:8px 0;font-size:14px}article>b
 <div id="opts">
 <label>画面质量<div id="quality"><button>低</button><button class="sel">中</button><button>高</button></div></label>
 <label>弯道辅助<button id="assist">开启</button></label>
+<label>背景音乐<button id="music">开启</button></label>
 <label>引擎与轮胎音效<button id="sound">开启</button></label>
-<p>↑ 油门　↓ 刹车　← → 转向　空格 手刹<br>C 切换视角　P 暂停　R 重开<br>手机横屏可同时按住方向与油门。弯道辅助会修正方向并限制入弯速度。</p>
+<p>↑ 油门　↓ 刹车　← → 转向　空格 手刹<br>C 切换视角　P 暂停　R 重开　M 静音<br>手机横屏可同时按住方向与油门。弯道辅助会修正方向并限制入弯速度。</p>
 </div>
 <button id="resume" class="primary">返回</button><button id="again">重新开始</button><button id="exit">主菜单</button>
 </article></div>
@@ -516,28 +523,110 @@ else raster(o,o.matrixWorld)})
 pending=true;createImageBitmap(packet).then(im=>{output.transferFromImageBitmap(im);pending=false})
 }
 const $=q=>document.querySelector(q),show=(q,val)=>$(q).hidden=!val,txt=(q,val)=>$(q).textContent=val
-let sceneMode=0,audio=true,ac,master,noiseGain,engine=[],best={},last=performance.now(),pan=false,drag=null,ready=false
+let sceneMode=0,best={},last=performance.now(),pan=false,drag=null,ready=false
 try{best=JSON.parse(localStorage.coastalGT||'{}')}catch{}
-function audioIcon(){ $('#audio').innerHTML='<svg viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3Z"/><path d="'+(audio?'M16 8Q20 12 16 16M19 5Q26 12 19 19':'M16 9L22 15M22 9L16 15')+'"/></svg>';txt('#sound',audio?'开启':'关闭')}
-function initAudio(){
-if(!audio)return
-try{
-if(ac){ac.resume();return}
-ac=new (window.AudioContext||window.webkitAudioContext)()
-master=ac.createGain();master.gain.value=0;master.connect(ac.destination)
-let filter=ac.createBiquadFilter();filter.type='lowpass';filter.frequency.value=760;filter.connect(master)
-for(let i=0;i<5;i++){let osc=ac.createOscillator(),volume=ac.createGain();osc.type=i%2?'triangle':'sawtooth';volume.gain.value=.22/(i+1);osc.connect(volume);volume.connect(filter);osc.start();engine.push(osc)}
-let buf=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate);let arr=buf.getChannelData(0);for(let i=0;i<arr.length;i++)arr[i]=2*rnd()-1
-let src=ac.createBufferSource();src.buffer=buf;src.loop=true;let band=ac.createBiquadFilter();band.type='bandpass';band.frequency.value=1280;band.Q.value=3;src.connect(band);noiseGain=ac.createGain();band.connect(noiseGain);noiseGain.connect(master);src.start()
-}catch{audio=false;audioIcon()}}
-function soundUpdate(){
-if(!master)return
-let now=ac.currentTime
-master.gain.setTargetAtTime(audio&&mode==='drive'?(.31+.29*gas):0,now,.065)
-engine.forEach((o,i)=>o.frequency.setTargetAtTime((rpm/60)*[1,2,3.01,4,6.03][i],now,.043))
-noiseGain.gain.setTargetAtTime(.001*speed+cl((slip-.079)*5)*min(1,speed/10)+max(0,hit-.46)*5+(weather===2?.1:0),now,.03)
+// Coastal GT — original 132 BPM synth score and procedural powertrain
+let ac,master,motor,musicBus,noiseGain,engine=[],toneFilter,brakeNoise,noiseBuffer,shiftGain
+let nextBeat=0,tick=0,lastGear=1,beatTimer,playing=false
+const prefs={enabled:true,music:true,fx:true}
+try{const saved=JSON.parse(localStorage.getItem('coastalGT.audio')||'{}')
+for(const k of Object.keys(prefs))if(typeof saved[k]==='boolean')prefs[k]=saved[k]}catch{}
+function audioIcon(){
+ const mute=!prefs.enabled
+ for(const b of [$('#audio'),$('#driveAudio')]){
+ b.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3Z"/><path d="'+(mute?'M16 9L22 15M22 9L16 15':'M16 8Q20 12 16 16M19 5Q26 12 19 19')+'"/></svg>'
+ b.setAttribute('aria-label',mute?'取消静音':'全部静音');b.setAttribute('aria-pressed',String(mute));b.title=(mute?'取消静音':'全部静音')+' (M)'
+ }
+ for(const [id,key] of [['#sound','fx'],['#music','music']]){
+ txt(id,prefs[key]?'开启':'关闭');$(id).setAttribute('aria-pressed',String(prefs[key]))}
 }
-$('#sound').onclick=$('#audio').onclick=()=>{audio=!audio;audioIcon();initAudio()}
+function gainTo(dst,amount){const g=ac.createGain();g.gain.value=amount;g.connect(dst);return g}
+function initAudio(){
+ if(!prefs.enabled)return
+ try{
+ if(!ac){
+ ac=new (window.AudioContext||window.webkitAudioContext)()
+ const limiter=ac.createDynamicsCompressor()
+ limiter.threshold.value=-12;limiter.knee.value=10;limiter.ratio.value=5;limiter.attack.value=.004;limiter.release.value=.17;limiter.connect(ac.destination)
+ master=gainTo(limiter,0);motor=gainTo(master,0);musicBus=gainTo(master,0)
+ shiftGain=gainTo(motor,1)
+ toneFilter=ac.createBiquadFilter();toneFilter.type='lowpass';toneFilter.frequency.value=600;toneFilter.Q.value=.64;toneFilter.connect(shiftGain)
+ // Crankshaft, firing pulses and a slightly detuned exhaust resonance.
+ const wave=ac.createPeriodicWave(new Float32Array(10),new Float32Array([0,.96,.41,.24,.19,.11,.08,.06,.04,.03]))
+ for(const [ratio,amp] of [[1,.052],[2,.087],[3,.156],[3.017,.065],[6,.047]]){
+ const o=ac.createOscillator();o.setPeriodicWave(wave);o.frequency.value=ratio*15
+ o.connect(gainTo(toneFilter,amp));o.start();engine.push({o,ratio})}
+ noiseBuffer=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate)
+ const data=noiseBuffer.getChannelData(0)
+ for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1
+ const src=ac.createBufferSource();src.buffer=noiseBuffer;src.loop=true
+ function filtered(type,hz,q){let band=ac.createBiquadFilter();band.type=type;band.frequency.value=hz;band.Q.value=q;src.connect(band);let vol=gainTo(motor,0);band.connect(vol);return vol}
+ noiseGain=filtered('lowpass',620,.8);brakeNoise=filtered('bandpass',1540,3);src.start()
+ }
+ if(ac.state!=='running')ac.resume().catch(()=>{})
+ }catch{prefs.enabled=false;audioIcon()}
+}
+const beat=60/132,stepTime=beat/4
+function note(at,dur,freq,amp,type,endFreq=0,cut=0){
+ const osc=type==='noise'?ac.createBufferSource():ac.createOscillator()
+ if(type==='noise')osc.buffer=noiseBuffer
+ else{osc.type=type;osc.frequency.setValueAtTime(freq,at);if(endFreq)osc.frequency.exponentialRampToValueAtTime(endFreq,at+dur*.56)}
+ let env=gainTo(musicBus,0)
+ if(cut){let filter=ac.createBiquadFilter();filter.type=cut<0?'highpass':'lowpass';filter.frequency.value=Math.abs(cut);osc.connect(filter);filter.connect(env)}
+ else osc.connect(env)
+ env.gain.setValueAtTime(0,at);env.gain.linearRampToValueAtTime(amp,at+Math.min(.007,dur*.1))
+ env.gain.exponentialRampToValueAtTime(.0001,at+dur)
+ osc.start(at);osc.stop(at+dur+.01)
+}
+function score(){
+ if(!playing||!prefs.music||!prefs.enabled)return
+ const now=ac.currentTime
+ if(nextBeat<now)nextBeat=now+.025
+ while(nextBeat<now+.36){
+ const at=nextBeat,i=tick%16,bar=Math.floor(tick/16)%16,energy=cl(speed/52)
+ const root=[38,38,34,36,38,41,34,36,38,36,34,33,38,41,36,36][bar]
+ const chord=root===38?[0,3,7,10]:[0,4,7,12],hz=n=>440*2**((n-69)/12)
+ if(i%4===0){note(at,.29,156,.51,'sine',44);note(at,.022,0,.09,'noise',0,-3900)}
+ if(i%8===4){note(at,.124,209,.14,'triangle',153);note(at+.005,.165,0,.23,'noise',0,-1750)}
+ if(i%4===2||energy>.51&&i%2===1)note(at,i%4===2?.11:.04,0,i%4===2?.12:.055,'noise',0,-6900)
+ if([0,3,6,8,10,14].includes(i))note(at+.018,stepTime*2.3,hz(root+(i===10?12:0)),.181,'sawtooth',0,312+energy*284)
+ if(i===0||i===10)for(const n of chord)note(at+.015,beat*(i?1.35:2.4),hz(root+12+n),.059,'sawtooth',0,950+energy*480)
+ if(i%2===0||energy>.7){
+ const n=root+24+chord[[0,2,1,3,2,1,2,3][(Math.floor(i/2)+bar)%8]]+(i%2?12:0)
+ note(at,.25,hz(n),.038+.049*energy,'triangle');note(at+stepTime*3,.24,hz(n),.018,'triangle')
+ }
+ if(bar%4===3&&i>=12)note(at,.074,0,.042*(i-11),'noise',0,3850)
+ nextBeat+=stepTime;tick++
+ }}
+function soundUpdate(){
+ if(!master)return
+ const now=ac.currentTime,live=mode==='drive'&&!document.hidden&&prefs.enabled
+ if(live!==playing){
+ playing=live;master.gain.cancelScheduledValues(now);master.gain.setTargetAtTime(live?.8:0,now,.009)
+ clearInterval(beatTimer)
+ if(live){nextBeat=now+.035;score();beatTimer=setInterval(score,90)}
+ }
+ if(!live)return
+ const drone=view===3,load=drone?0:gas,r=drone?900:rpm
+ musicBus.gain.setTargetAtTime(prefs.music?(drone?.23:.66-.07*load):0,now,.025)
+ motor.gain.setTargetAtTime(prefs.fx?(drone?.12:.28+.33*load+.16*cl(speed/50)):0,now,.026)
+ if(lastGear!==gear){
+ lastGear=gear;shiftGain.gain.cancelScheduledValues(now);shiftGain.gain.setValueAtTime(.31,now);shiftGain.gain.linearRampToValueAtTime(1,now+.13)}
+ toneFilter.frequency.setTargetAtTime(290+r*.174+load*520,now,.046)
+ for(const {o,ratio} of engine)o.frequency.setTargetAtTime((r+13*sin(now*12.1))*ratio/60,now,.043)
+ noiseGain.gain.setTargetAtTime(.04+load*.14+.0027*speed+max(0,hit-.46)*4+(weather===2?.11:0),now,.043)
+ brakeNoise.gain.setTargetAtTime(drone?0:(cl((slip-.079)*5)*.58+(input.hand?.22:0))*min(1,speed/10),now,.025)
+}
+function toggleAudio(k){
+ prefs[k]=!prefs[k]
+ if(k!=='enabled'&&prefs[k])prefs.enabled=true
+ if(!prefs.fx&&!prefs.music){if(k==='enabled'&&prefs.enabled)prefs.fx=prefs.music=true;else prefs.enabled=false}
+ try{localStorage.setItem('coastalGT.audio',JSON.stringify(prefs))}catch{}
+ audioIcon();if(mode==='drive')initAudio();soundUpdate()
+}
+$('#audio').onclick=$('#driveAudio').onclick=()=>toggleAudio('enabled')
+$('#music').onclick=()=>toggleAudio('music')
+$('#sound').onclick=()=>toggleAudio('fx')
 audioIcon()
 function select(q,i){[...$(q).children].forEach((b,j)=>b.classList.toggle('sel',j===i))}
 function tabs(q,fn){[...$(q).children].forEach((b,i)=>b.onclick=()=>{select(q,i);fn(i)})}
@@ -554,7 +643,7 @@ camReady=false;txt('#camera',names[view]+'  ↻');show('#drive',view!==3);show('
 function change(){if(mode!=='drive')return;view=(view+1)%4;flyX=flyZ=0;az=-.66;el=.62;radius=15;input={};updateView();inform(view===3?'观察模式 · 计时暂停':names[view])}
 function clearKeys(){input={};document.querySelectorAll('.down').forEach(b=>b.classList.remove('down'))}
 function begin(){
-if(!ready)return;initAudio();free=sceneMode===2;solo=sceneMode===1;reset();mode='drive';time=0;envAt=-600;clearKeys();view=0;updateView()
+if(!ready)return;tick=0;lastGear=1;initAudio();free=sceneMode===2;solo=sceneMode===1;reset();mode='drive';time=0;envAt=-600;clearKeys();view=0;updateView()
 show('#menu',false);show('#hud',true);show('#modal',false);last=performance.now()
 inform(matchMedia('(pointer:coarse)').matches?'按住油门起步':'按 ↑ 或 W 起步　·　C 切换视角',4)
 }
@@ -573,7 +662,7 @@ txt('#summary','本次 '+clock(finish)+'　最佳 '+clock(best[key])+'\n碰撞 '
 }else txt('#summary','')
 }
 function resume(){show('#modal',false);if(mode==='done')begin();else if(mode==='pause'){mode='drive';last=performance.now();initAudio()}}
-function home(){mode='home';view=0;reset();clearKeys();show('#modal',false);show('#hud',false);show('#menu',true);envAt=-600;camReady=false}
+function home(){mode='home';soundUpdate();view=0;reset();clearKeys();show('#modal',false);show('#hud',false);show('#menu',true);envAt=-600;camReady=false}
 $('#settings').onclick=$('#pause').onclick=dialog;$('#resume').onclick=resume;$('#exit').onclick=home;$('#again').onclick=$('#start').onclick=begin
 $('#camera').onclick=change
 $('#plus').onclick=()=>radius=max(4,radius*.77);$('#minus').onclick=()=>radius=min(150,radius*1.3)
@@ -591,6 +680,7 @@ let d=e.type==='keydown',k={ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD
 if(k&&mode==='drive'){e.preventDefault();input[k]=d}
 if(!d||e.repeat)return
 if(e.code==='Enter'){e.preventDefault();if(!$('#modal').hidden)resume();else if(mode==='home')begin()}
+if(e.code==='KeyM'&&mode==='drive')toggleAudio('enabled')
 if(e.code==='KeyC')change()
 if(['KeyP','Escape'].includes(e.code)){if(mode==='drive')dialog();else if(!$('#modal').hidden)resume()}
 if(e.code==='KeyR'&&mode!=='home')begin()
