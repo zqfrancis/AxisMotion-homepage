@@ -738,18 +738,22 @@ scene.add(ground);
 
 const plaza = new THREE.Mesh(new THREE.CircleGeometry(11, 40), new THREE.MeshLambertMaterial({ color: 0xd9c08a, map: stoneTex }));
 plaza.rotation.x = -Math.PI / 2;
-plaza.position.set(0, 0.02, 10);
+plaza.position.set(0, 0.03, 10);
 plaza.receiveShadow = true;
 scene.add(plaza);
 
 // 四条路（2026-12-18 Francis 定：每个房子门口都要有路通到出生点广场）：
 // 道馆走南北主大道（出生点→广场→道馆门口），游戏屋/琴房/工具屋斜路扇形汇入广场。
-// 端点：[门口 x,z, 广场端 x,z, 路宽]；ROADS 供草丛/灌木/花坛避让共用。
+// 2026-12-18 晚修复（Francis 真机：右边的路没做好、树和长椅干涉）：
+// 斜路广场端加圆形扇形衔接盘（apron）压进广场，不再留草皮/花坛土带切路；
+// 门口端延长到门前台阶并加圆头；路面下垫一圈深色路肩，边缘收口自然；
+// 各层高度拉开（广场 .03 / 花坛 .045 / 路肩 .055 / 路面 .07 / 衔接盘 .075）防闪烁。
+// ROADS 供草丛/灌木/花坛/栅栏/树木避让共用，distToRoads 含衔接盘。
 const ROADS = [
-  { name: 'game',  x0: -20, z0: -23, x1: -10,   z1: 4.5,  w: 4.6 },
-  { name: 'dojo',  x0: 0,   z0: -23.5, x1: 0,   z1: 31,   w: 9 },
-  { name: 'piano', x0: 20,  z0: -23, x1: 10,    z1: 4.5,  w: 4.6 },
-  { name: 'tool',  x0: 40,  z0: -23, x1: 11.5,  z1: 14.5, w: 4.6 },
+  { name: 'game',  x0: -20, z0: -23.6, x1: -10,  z1: 4.5,  w: 4.6, apron: 3.0 },
+  { name: 'dojo',  x0: 0,   z0: -23.5, x1: 0,    z1: 31,   w: 9,   apron: 0 },
+  { name: 'piano', x0: 20,  z0: -23.6, x1: 10,   z1: 4.5,  w: 4.6, apron: 3.0 },
+  { name: 'tool',  x0: 40,  z0: -23.6, x1: 11.5, z1: 14.5, w: 4.6, apron: 3.1 },
 ];
 function distToRoads(x, z) {
   let best = 1e9;
@@ -757,27 +761,56 @@ function distToRoads(x, z) {
     const vx = r.x1 - r.x0, vz = r.z1 - r.z0, L2 = vx * vx + vz * vz;
     const u = Math.max(0, Math.min(1, ((x - r.x0) * vx + (z - r.z0) * vz) / L2));
     best = Math.min(best, Math.hypot(x - (r.x0 + vx * u), z - (r.z0 + vz * u)) - r.w / 2);
+    if (r.apron) best = Math.min(best, Math.hypot(x - r.x1, z - r.z1) - r.apron);
   }
-  return best; // 负数=在路面内
+  return best; // 负数=在路面/衔接盘内
 }
 const roadEdgeMat = new THREE.MeshLambertMaterial({ color: 0x9a8a6a, map: stoneTex });
+const roadShoulderMat = new THREE.MeshLambertMaterial({ color: 0xa08c62, map: stoneTex });
 for (const r of ROADS) {
   const dx = r.x1 - r.x0, dz = r.z1 - r.z0, len = Math.hypot(dx, dz);
+  const ang = Math.atan2(dx, dz);
+  // 路肩：比路面宽 0.8 的深色垫层，路面与草地之间有收口、不生硬
+  const shGeo = new THREE.PlaneGeometry(r.w + 0.8, len); shGeo.rotateX(-Math.PI / 2);
+  const shoulder = new THREE.Mesh(shGeo, roadShoulderMat);
+  shoulder.position.set((r.x0 + r.x1) / 2, 0.055, (r.z0 + r.z1) / 2);
+  shoulder.rotation.y = ang; shoulder.receiveShadow = true; scene.add(shoulder);
   const tex = pathTex.clone(); tex.repeat.set(r.w / 3, len / 3); tex.needsUpdate = true;
   const geo = new THREE.PlaneGeometry(r.w, len); geo.rotateX(-Math.PI / 2);
   const road = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0xcbb27f, map: tex }));
-  road.position.set((r.x0 + r.x1) / 2, 0.045, (r.z0 + r.z1) / 2);
-  road.rotation.y = Math.atan2(dx, dz);
+  road.position.set((r.x0 + r.x1) / 2, 0.07, (r.z0 + r.z1) / 2);
+  road.rotation.y = ang;
   road.receiveShadow = true;
   scene.add(road);
-  // 路缘石：沿两侧每 ~3.6 米一颗，克制点缀、夜间读得出路的走向（主大道已有路灯，不加）
+  // 门口圆头：路端做圆，贴门前台阶，不留直切口
+  const capTex = pathTex.clone(); capTex.repeat.set(r.w / 3, r.w / 3); capTex.needsUpdate = true;
+  const cap = new THREE.Mesh(new THREE.CircleGeometry(r.w / 2, 24),
+    new THREE.MeshLambertMaterial({ color: 0xcbb27f, map: capTex }));
+  cap.rotation.x = -Math.PI / 2; cap.position.set(r.x0, 0.068, r.z0);
+  cap.receiveShadow = true; scene.add(cap);
+  // 广场扇形衔接盘：斜路汇入广场处圆角过渡，压过花坛环/草皮与广场连成一片
+  if (r.apron) {
+    const apSh = new THREE.Mesh(new THREE.CircleGeometry(r.apron + 0.4, 28), roadShoulderMat);
+    apSh.rotation.x = -Math.PI / 2; apSh.position.set(r.x1, 0.055, r.z1);
+    apSh.receiveShadow = true; scene.add(apSh);
+    const apTex = pathTex.clone(); apTex.repeat.set(r.apron * 2 / 3, r.apron * 2 / 3); apTex.needsUpdate = true;
+    const apron = new THREE.Mesh(new THREE.CircleGeometry(r.apron, 28),
+      new THREE.MeshLambertMaterial({ color: 0xcbb27f, map: apTex }));
+    apron.rotation.x = -Math.PI / 2; apron.position.set(r.x1, 0.075, r.z1);
+    apron.receiveShadow = true; scene.add(apron);
+  }
+  // 路缘石：退到路肩外沿（路宽/2+0.75），沿两侧每 ~3.6 米一颗；
+  // 靠广场/衔接盘/其他路口处跳过，不立在路面与广场通行区（主大道已有路灯，不加）
   if (r.name !== 'dojo') {
     const ux = dx / len, uz = dz / len, px = -uz, pz = ux;
     const stoneGeo = new THREE.DodecahedronGeometry(0.22, 0);
-    for (let d = 2.2; d < len - 1.5; d += 3.6) for (const side of [-1, 1]) {
+    for (let d = 3.4; d < len - 3.2; d += 3.6) for (const side of [-1, 1]) {
+      const sx = r.x0 + ux * d + px * side * (r.w / 2 + 0.75);
+      const sz = r.z0 + uz * d + pz * side * (r.w / 2 + 0.75);
+      if (Math.hypot(sx, sz - 10) < 13.2) continue; // 广场花坛环内不放
+      if (distToRoads(sx, sz) < 0.45) continue; // 不压其他路/衔接盘
       const st = new THREE.Mesh(stoneGeo, roadEdgeMat);
-      st.position.set(r.x0 + ux * d + px * side * (r.w / 2 + 0.28), 0.14,
-        r.z0 + uz * d + pz * side * (r.w / 2 + 0.28));
+      st.position.set(sx, 0.14, sz);
       st.scale.y = 0.65; st.rotation.y = d * 1.7 + side; st.castShadow = true;
       scene.add(st);
     }
@@ -786,6 +819,7 @@ for (const r of ROADS) {
 
 /* 四间房子：沿 z=-28 一字排开，门朝广场(+Z)，都能推门走进去 */
 const HOUSES = [];
+const SIGN_POSTS = []; // 招牌柱世界坐标（碰撞注册用）
 const signMats = []; // 语言切换时重画
 // ---- 花体字 + 横幅适配（2026-12-18 Francis：横幅花体、宽度适配文字、反面空白同色）----
 // 英文优雅花体/手写体栈（iOS: Snell Roundhand/Apple Chancery，Windows: Brush/Segoe Script），
@@ -885,12 +919,20 @@ function buildHouse(h, x) {
   signMats.push({ app: h, mat: signMat });
   const board = doubleSidedBoard(6.4, 3.2, signMat, '#7a4a21', '#e8c48a', 0.12);
   board.position.set(0, 3.6, 5.4); grp.add(board);
-  for (const px of [-2.8, 2.8]) {
+  // 招牌柱退到路外（2026-12-18 干涉修复）：斜路从侧面来，内侧柱原压路缘；
+  // 工具屋斜路贴西柱最紧，西柱再外移；道馆大道宽 9，柱在大道内作门廊（通行宽裕）
+  const postXs = h.postXs || [-2.8, 2.8];
+  for (const px of postXs) {
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2.4, 8), mat(0x5a3a1e));
     post.position.set(px, 1.2, 5.4); grp.add(post);
+    SIGN_POSTS.push([x + px, z + 5.4]);
+    if (Math.abs(px) > 3.2) { // 柱在牌外：加横臂连回牌边
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(Math.abs(px) - 3.0, 0.14, 0.14), mat(0x5a3a1e));
+      arm.position.set((px + Math.sign(px) * 3.1) / 2, 2.32, 5.4); grp.add(arm);
+    }
   }
-  if (h.kind === 'dojo') { // 道馆门口两盏灯笼
-    for (const lx of [-4.2, 4.2]) {
+  if (h.kind === 'dojo') { // 道馆门口两盏灯笼（退到大道外沿，不立在路面上）
+    for (const lx of [-4.9, 4.9]) {
       const lp = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.2, 8), mat(0x3a2c1c));
       lp.position.set(lx, 1.1, 4.6); grp.add(lp);
       const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.9, 0.6), new THREE.MeshBasicMaterial({ color: 0xffd76a }));
@@ -901,10 +943,10 @@ function buildHouse(h, x) {
   scene.add(grp);
   HOUSES.push({ kind: h.kind, zh: h.zh, en: h.en, x, z, doorZ: z + 3.6, hx: 5.5, hz: 5.0 });
 }
-buildHouse({ kind: 'game', zh: '游戏屋', en: 'Game House', roof: 0x4da3ff, body: 0xfff6e8, door: 0x5a3a1e }, -20);
+buildHouse({ kind: 'game', zh: '游戏屋', en: 'Game House', roof: 0x4da3ff, body: 0xfff6e8, door: 0x5a3a1e, postXs: [-3.3, 3.3] }, -20);
 buildHouse({ kind: 'dojo', zh: '道馆', en: 'Dojo', roof: 0x3a3f4a, body: 0xf5f0e6, door: 0xa31616 }, 0);
-buildHouse({ kind: 'piano', zh: '琴房', en: 'Piano Room', roof: 0x6b5a8a, body: 0xfdf8ec, door: 0x3a2c1c }, 20);
-buildHouse({ kind: 'tool', zh: '工具屋', en: 'Tool House', roof: 0x2a9d8f, body: 0xf5f0e6, door: 0x3a2c1c }, 40);
+buildHouse({ kind: 'piano', zh: '琴房', en: 'Piano Room', roof: 0x6b5a8a, body: 0xfdf8ec, door: 0x3a2c1c, postXs: [-3.3, 3.3] }, 20);
+buildHouse({ kind: 'tool', zh: '工具屋', en: 'Tool House', roof: 0x2a9d8f, body: 0xf5f0e6, door: 0x3a2c1c, postXs: [-4.1, 3.3] }, 40);
 // （旧 x=±20 两侧直路没接到广场、工具屋无路，2026-12-18 已由四条扇形路取代，见 ROADS）
 
 // 黄昏路灯：沿主路两侧交错布设，灯头暖光自发光；其中 3 盏带暖色点光源，
@@ -949,6 +991,7 @@ function tree(x, z) {
 }
 let seed = 7;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const TREE_SPOTS = [], ROCK_SPOTS = []; // 碰撞注册用
 for (let i = 0; i < 30; i++) {
   const a = rnd() * Math.PI * 2, r = 38 + rnd() * 50;
   const x = Math.cos(a) * r, z = Math.sin(a) * r;
@@ -956,10 +999,13 @@ for (let i = 0; i < 30; i++) {
   if (Math.abs(x) < 24 && z > -95 && z < -62) continue; // 魔法城堡留空
   if (Math.hypot(x - 58, z - 15) < 24) continue; // 湖留空
   if (Math.abs(z + 60) < 8 && Math.abs(x) < 78) continue; // 高架桥留空
-  tree(x, z);
-  if (i % 4 === 0) {
-    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.8 + rnd(), 0), mat(0x9aa0a6));
+  if (distToRoads(x, z) < 4.2) continue; // 树冠（半径约 3.3）不压四条路
+  tree(x, z); TREE_SPOTS.push([x, z]);
+  if (i % 4 === 0 && distToRoads(x + 4, z + 3) > 1.6) {
+    const rs = 0.8 + rnd();
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(rs, 0), mat(0x9aa0a6));
     rock.position.set(x + 4, 0.5, z + 3); scene.add(rock);
+    ROCK_SPOTS.push([x + 4, z + 3, rs * 0.85]);
   }
 }
 
@@ -1337,14 +1383,24 @@ function bench(x, z, ry) {
   }
   g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
 }
-bench(6.8, 12, -Math.PI / 2.4); bench(-6.8, 12, Math.PI / 2.4);
-bench(6.8, -6, -Math.PI / 2); bench(-6.8, -14, Math.PI / 2);
-bench(34, 6, Math.PI / 1.6); // 湖边方向
-// 广场南侧弧形栅栏（留出主路口）
+// 长椅位置（2026-12-18 干涉修复）：广场两把原在 (±6.8,12)，正压广场圣诞树
+// 树冠与礼物盒；南移到广场南缘朝向广场中心，与七套节日中心件、气球拱、
+// 四条路全部错开。BENCH_SPOTS 供碰撞注册共用。
+const BENCH_SPOTS = [
+  [6.4, 17.4, -2.43], [-6.4, 17.4, 2.43], // 广场南缘，朝广场中心
+  [6.8, -6, -Math.PI / 2], [-6.8, -14, Math.PI / 2], // 大道两侧，朝大道
+  [34, 6, Math.PI / 1.6], // 湖边方向
+];
+for (const [bx, bz, bry] of BENCH_SPOTS) bench(bx, bz, bry);
+// 广场南侧弧形栅栏（留出主路口；工具屋斜路穿过东南弧，路口一带柱子全跳过，
+// 原有 3 根立在工具屋路面上、1 根贴路缘，2026-12-18 干涉修复）
+const FENCE_SPOTS = [];
 for (let i = 0; i <= 22; i++) {
   const a = Math.PI * (0.08 + i * 0.038);
   const fx = Math.cos(a) * 13.4, fz = 10 + Math.sin(a) * 13.4;
   if (Math.abs(fx) < 5.6) continue;
+  if (distToRoads(fx, fz) < 1.05) continue; // 不立在路面/衔接盘上
+  FENCE_SPOTS.push([fx, fz]);
   const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.95, 0.14), trimWoodMat);
   post.position.set(fx, 0.48, fz); post.castShadow = true; scene.add(post);
   const tip = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.22, 4), trimWoodMat);
@@ -1356,8 +1412,8 @@ for (let i = 0; i < 30; i++) {
   const bx = nearHouse ? -26 + rnd() * 72 : (rnd() - 0.5) * 44;
   const bz = nearHouse ? -22.6 + rnd() * 1.6 : 16 + rnd() * 14;
   if (!nearHouse && Math.hypot(bx, bz - 10) < 14.5) continue;
-  if (distToRoads(bx, bz) < 1.2) continue; // 灌木不压四条路与出生点大道
-  if (nearHouse && [-20, 0, 20, 40].some(hx => Math.abs(bx - hx) < 3.4)) continue;
+  if (distToRoads(bx, bz) < 1.7) continue; // 灌木（半径约 1.05）不压四条路与出生点大道
+  if (nearHouse && [-20, 0, 20, 40].some(hx => Math.abs(bx - hx) < 6.9)) continue; // 门前整片留空，避节日门前件
   const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55 + rnd() * 0.5, 1),
     new THREE.MeshLambertMaterial({ color: TREE_GREENS[(rnd() * TREE_GREENS.length) | 0], flatShading: true }));
   bush.position.set(bx, 0.42, bz); bush.scale.y = 0.72;
@@ -1399,7 +1455,7 @@ function scatterOK(x, z) {
     if (placed < 110) { // 广场花坛环
       const a = rnd() * Math.PI * 2, r = 12.1 + rnd() * 1.1;
       x = Math.cos(a) * r; z = 10 + Math.sin(a) * r;
-      if (distToRoads(x, z) < 0.7) continue; // 花坛环在大道/斜路入口处留缺口
+      if (distToRoads(x, z) < 1.1) continue; // 花坛环在大道/斜路入口处留缺口
     } else {
       x = (rnd() - 0.5) * 150; z = (rnd() - 0.5) * 150;
       if (!scatterOK(x, z)) continue;
@@ -1412,10 +1468,20 @@ function scatterOK(x, z) {
     placed++;
   }
   bloom.count = placed; scene.add(bloom);
-  // 广场花坛土圈
-  const bed = new THREE.Mesh(new THREE.RingGeometry(11.7, 13.5, 44), mat(0x5a4630));
-  bed.rotation.x = -Math.PI / 2; bed.position.set(0, 0.035, 10);
-  bed.receiveShadow = true; scene.add(bed);
+  // 广场花坛土圈：分段铺设，四条路入口处留缺口（原整圈土带切过工具屋路口，
+  // 2026-12-18 干涉修复）。RingGeometry 旋转后世界坐标 x=cosθ·r, z=10-sinθ·r。
+  const bedMat = mat(0x5a4630);
+  const BED_SEGS = 48;
+  for (let i = 0; i < BED_SEGS; i++) {
+    const th = (i + 0.5) / BED_SEGS * Math.PI * 2;
+    const mx = Math.cos(th) * 12.6, mz = 10 - Math.sin(th) * 12.6;
+    if (distToRoads(mx, mz) < 0.9) continue; // 路口缺口
+    const seg = new THREE.Mesh(
+      new THREE.RingGeometry(11.7, 13.5, 4, 1, i / BED_SEGS * Math.PI * 2, Math.PI * 2 / BED_SEGS * 1.03),
+      bedMat);
+    seg.rotation.x = -Math.PI / 2; seg.position.set(0, 0.045, 10);
+    seg.receiveShadow = true; scene.add(seg);
+  }
 }
 
 // ---- 彩旗串：横跨主路两道，随风摆 ----
@@ -2923,8 +2989,9 @@ function holOutdoorStrings(g, key, make, n) {
 /* ---- 圣诞 / 新年 ---- */
 {
   const g = holidayGroups.christmas, key = 'christmas';
-  holXmasTree(g, key, 8.2, 0, 10, 1.85); // 广场大圣诞树（东侧，避出生点）
-  holXmasTree(g, key, -8.2, 0, 10, 1.25);
+  // 广场大圣诞树：内移到 (±7.6,9.2)，树冠/礼物盒不压长椅与工具屋路口衔接盘
+  holXmasTree(g, key, 7.6, 0, 9.2, 1.85);
+  holXmasTree(g, key, -7.6, 0, 9.2, 1.25);
   for (const hx of HOL_HOUSE_X) {
     const two = hx === -20 || hx === 40;
     // 门上花环 + 屋顶积雪 + 门前小树 + 立面彩灯串
@@ -2938,7 +3005,7 @@ function holOutdoorStrings(g, key, make, n) {
       hx, (two ? 8.4 : 4.5) + 2.78, -28, 0, Math.PI / 4); // 屋顶积雪帽（贴合屋顶锥面）
     holString(g, key, hx - 4.8, two ? 4.85 : 4.35, -24.3, hx + 4.8, two ? 4.85 : 4.35, -24.3, 16, 0.5,
       (p, k, x, y, z, i) => holBulb(p, k, x, y, z, i));
-    holXmasTree(g, key, hx + 4.3, 0, -22.8, 0.62);
+    holXmasTree(g, key, hx + 5.9, 0, -23.4, 0.62); // 门前小树退到屋角外，不压路
   }
   for (const [lx, lz] of HOL_LAMPS) { // 路灯花环
     hAdd(g, hGeo('tor', 0.34, 0.11), hMat(0x1e6b34), lx, 2.55, lz);
@@ -2976,14 +3043,14 @@ function holOutdoorStrings(g, key, make, n) {
     }
     holBanner(g, hx, 3.35, -24.32, 0, 2.6, 0.62, '#b91c1c', '#ffd32a', '迎春纳福', 'Spring');
     holString(g, key, hx - 4.8, two ? 4.85 : 4.35, -24.3, hx + 4.8, two ? 4.85 : 4.35, -24.3, 12, 0.5, lanternStr);
-    // 门前梅花枝 + 金元宝
-    const branch = hAdd(g, hGeo('cyl', 0.05, 0.09, 2.6), hMat(0x4a2c1a), hx - 4.2, 1.1, -23.2, 0, 0, 0.35);
+    // 门前梅花枝 + 金元宝（退到屋角外，不压路；道馆大道宽，原位置在路面上）
+    const branch = hAdd(g, hGeo('cyl', 0.05, 0.09, 2.6), hMat(0x4a2c1a), hx - 5.9, 1.1, -23.4, 0, 0, 0.35);
     for (let i = 0; i < 9; i++)
       hAdd(g, hGeo('sph', 0.13), hMat(i % 2 ? 0xff8fab : 0xe0342b),
-        hx - 4.2 - Math.sin(0.35) * (i * 0.28 - 0.4) + (i % 3 - 1) * 0.22, 0.5 + i * 0.27, -23.2 + (i % 2) * 0.2);
-    for (const gx of [-3.4, 3.4]) { // 元宝：金色扁球+小球
-      hAdd(g, hGeo('sph', 0.42), hMat(0xffc93c, true), hx + gx, 0.22, -23.4, 0, 0, 0, 1.25, 0.55, 0.9);
-      hAdd(g, hGeo('sph', 0.2), hMat(0xffd76a, true), hx + gx, 0.45, -23.4);
+        hx - 5.9 - Math.sin(0.35) * (i * 0.28 - 0.4) + (i % 3 - 1) * 0.22, 0.5 + i * 0.27, -23.4 + (i % 2) * 0.2);
+    for (const gx of [-5.6, 5.6]) { // 元宝：金色扁球+小球
+      hAdd(g, hGeo('sph', 0.42), hMat(0xffc93c, true), hx + gx, 0.22, -23.6, 0, 0, 0, 1.25, 0.55, 0.9);
+      hAdd(g, hGeo('sph', 0.2), hMat(0xffd76a, true), hx + gx, 0.45, -23.6);
     }
   }
   for (const r of HOL_ROOMS) {
@@ -3012,13 +3079,13 @@ function buildBirthday(key, name, main, accent, balloonCols, bannerZh, bannerEn)
   };
   holOutdoorStrings(g, key, balloonStr, 12);
   holBanner(g, 0, 6.4, 10, 0, 9.5, 1.9, main, '#ffffff', bannerZh, bannerEn, '🎂 ' + name + ' 🎂');
-  // 广场气球拱 + 大蛋糕
+  // 广场气球拱（移到广场北口作门廊，拱脚退到大道外，不压路/长椅）+ 大蛋糕
   for (let i = 0; i <= 10; i++) {
     const a = i / 10 * Math.PI;
-    holBalloon(g, key, Math.cos(a) * 4.6, 0.8 + Math.sin(a) * 4.2, 16.5,
+    holBalloon(g, key, Math.cos(a) * 5.6, 0.8 + Math.sin(a) * 4.2, 3.0,
       balloonCols[i % balloonCols.length], 1.15);
   }
-  holCake(g, 8.2, 0, 10, main === '#ec4899' ? 0xffb6c9 : 0x93c5fd, accent, 1.5);
+  holCake(g, 7.6, 0, 9.2, main === '#ec4899' ? 0xffb6c9 : 0x93c5fd, accent, 1.5);
   holParticles(g, key, 200, accent, 0.22, { x: 0, z: 2, w: 70, d: 60, h: 18 }); // 彩纸屑
   for (const hx of HOL_HOUSE_X) {
     holBalloon(g, key, hx - 2.2, 3.0, -23.6, balloonCols[0], 1.2);
@@ -3068,14 +3135,14 @@ buildBirthday('aaron', 'Aaron', '#2563eb', 0xff6b35,
   const eggStr = (p, k, x, y, z, i) => { if (i % 2 === 0) holEgg(p, x, y - 0.75, z, eggCols[i % 5], 0.8); };
   holOutdoorStrings(g, key, eggStr, 12);
   holBanner(g, 0, 6.4, 10, 0, 9, 1.8, '#7fb069', '#ffffff', '复活节快乐', 'Happy Easter', '🐰 🥚 🌷');
-  holBunny(g, 8.2, 0, 10, 1.7);
-  holBunny(g, -8.2, 0, 10, 1.25);
-  // 草地藏彩蛋 + 胡萝卜 + 春花
-  const eggSpots = [[-6, 2], [6, 4], [-12, -6], [12, -10], [-4, -18], [5, -20], [-16, 14], [16, 15], [0, -12], [-9, -14]];
+  holBunny(g, 7.6, 0, 9.2, 1.7);
+  holBunny(g, -7.6, 0, 9.2, 1.25);
+  // 草地藏彩蛋（全部避开四条路，原有 4 个落在路面上）+ 胡萝卜 + 春花
+  const eggSpots = [[-6, 2], [6.8, 1.8], [-11.5, -9.5], [11.5, -10.5], [-6.8, -18], [7.2, -20], [-16, 14], [17, 13.5], [7.6, -12.5], [-9, -14]];
   eggSpots.forEach(([ex, ez], i) => holEgg(g, ex, 0, ez, eggCols[i % 5], 1.15));
   for (const hx of HOL_HOUSE_X) {
-    holEgg(g, hx - 3.6, 0, -23.2, eggCols[hx % 5 < 0 ? 1 : hx % 5], 1.3);
-    holEgg(g, hx + 3.6, 0, -23.2, eggCols[(hx + 2) % 5 < 0 ? 2 : (hx + 2) % 5], 1.3);
+    holEgg(g, hx - 5.6, 0, -23.2, eggCols[hx % 5 < 0 ? 1 : hx % 5], 1.3); // 门前蛋退到屋角外
+    holEgg(g, hx + 5.6, 0, -23.2, eggCols[(hx + 2) % 5 < 0 ? 2 : (hx + 2) % 5], 1.3);
     holBanner(g, hx, 4.1, -24.35, 0, 5.2, 1.1, '#a7c957', '#ffffff', '复活节快乐', 'Happy Easter');
     for (let i = 0; i < 5; i++) { // 门前春花
       hAdd(g, hGeo('cyl', 0.03, 0.03, 0.55), hMat(0x2e7d32), hx - 2.6 + i * 1.3, 0.28, -23.9);
@@ -3125,8 +3192,8 @@ buildBirthday('aaron', 'Aaron', '#2563eb', 0xff6b35,
       hAdd(grp, hGeo('cone', 0.09, 0.62), hMat(0xe3b34c), -0.2 + i * 0.16, 1.25, -0.42, 0, 0, (i - 2) * 0.18);
     return grp;
   };
-  harvest(8.2, 0, 10, 1.35);
-  harvest(-8.2, 0, 10, 1.1);
+  harvest(7.6, 0, 9.2, 1.35);
+  harvest(-7.6, 0, 9.2, 1.1);
   for (const hx of HOL_HOUSE_X) {
     // 秋叶花环 + 门前南瓜 + 枫叶横幅
     hAdd(g, hGeo('tor', 0.55, 0.17), new THREE.MeshLambertMaterial({ color: 0xc05621, flatShading: true }),
@@ -3136,8 +3203,8 @@ buildBirthday('aaron', 'Aaron', '#2563eb', 0xff6b35,
       hAdd(g, hGeo('cone', 0.14, 0.34), hMat(leafCols[i % 4]),
         hx + Math.cos(a) * 0.55, 2.1 + Math.sin(a) * 0.55, -24.02, Math.PI, a);
     }
-    holPumpkin(g, key, hx - 2.4, 0, -23.3, 1.0, false);
-    holPumpkin(g, key, hx + 2.4, 0, -23.3, 0.8, false);
+    holPumpkin(g, key, hx - 5.6, 0, -23.2, 1.0, false); // 门前南瓜退到屋角外，不压路
+    holPumpkin(g, key, hx + 5.6, 0, -23.2, 0.8, false);
     holBanner(g, hx, 4.1, -24.35, 0, 5.6, 1.15, '#9a3412', '#ffe8c2', '感恩节快乐', 'Happy Thanksgiving');
   }
   for (const r of HOL_ROOMS) {
@@ -3156,20 +3223,20 @@ buildBirthday('aaron', 'Aaron', '#2563eb', 0xff6b35,
   const batStr = (p, k, x, y, z, i) => { if (i % 3 === 0) holBat(p, k, x, y - 0.45, z, 0.8); };
   holOutdoorStrings(g, key, batStr, 12);
   holBanner(g, 0, 6.4, 10, 0, 9.5, 1.9, '#2a1a4a', '#ff9f43', '万圣节快乐', 'Happy Halloween', '🎃 👻 🦇');
-  holPumpkin(g, key, 8.2, 0, 10, 2.1, true); // 广场大南瓜灯
-  holGhost(g, key, -8.2, 0.7, 10, 1.6);
+  holPumpkin(g, key, 7.6, 0, 9.2, 2.1, true); // 广场大南瓜灯
+  holGhost(g, key, -7.6, 0.7, 9.2, 1.6);
   holBat(g, key, -4, 6.5, 2, 1.2); holBat(g, key, 5, 7.2, -6, 1.0); holBat(g, key, 0, 8, -16, 1.3);
-  // 墓碑小点缀（广场边角，不挡路）
-  for (const [tx, tz, ry] of [[-11.5, 15.5, 0.3], [-10.2, 16.6, -0.2], [11.8, 15.8, 0.15]]) {
+  // 墓碑小点缀（退到栅栏外草地，原东侧一块压在工具屋路口上）
+  for (const [tx, tz, ry] of [[-13.8, 16.8, 0.3], [-12.2, 18.2, -0.2], [16.2, 19.8, 0.15]]) {
     hAdd(g, hGeo('box', 0.95, 1.35, 0.18), hMat(0x8b95a5), tx, 0.62, tz, 0, ry, 0.06);
     hAdd(g, hGeo('cyl', 0.47, 0.47, 0.18), hMat(0x8b95a5), tx, 1.3, tz, Math.PI / 2, ry);
     holPumpkin(g, key, tx + 0.85, 0, tz + 0.4, 0.62, true);
   }
   for (const hx of HOL_HOUSE_X) {
-    holPumpkin(g, key, hx - 2.3, 0, -23.3, 1.05, true);
-    holPumpkin(g, key, hx + 2.3, 0, -23.3, 0.85, true);
+    holPumpkin(g, key, hx - 5.6, 0, -23.2, 1.05, true); // 门前南瓜灯退到屋角外，不压路
+    holPumpkin(g, key, hx + 5.6, 0, -23.2, 0.85, true);
     holBanner(g, hx, 4.1, -24.35, 0, 5.6, 1.15, '#2a1a4a', '#ff9f43', '万圣节快乐', 'Happy Halloween');
-    holGhost(g, key, hx + 4.4, 1.1, -23.0, 0.95);
+    holGhost(g, key, hx + 6.4, 1.1, -23.0, 0.95);
     // 门楣蜘蛛网（放射线+弧线，线条）
     const webPts = [];
     const cxw = hx - 4.4, cyw = 4.3, czw = -24.25;
@@ -3219,6 +3286,39 @@ buildBirthday('aaron', 'Aaron', '#2563eb', 0xff6b35,
 
 // 激活当前主题 + 徽标
 for (const def of HOLIDAY_DEFS) holidayGroups[def.key].visible = def.key === activeHoliday;
+
+// ---- 室外物件碰撞注册（2026-12-18 干涉修复）：看得见的物件不再穿得过，
+// 节日件只在对应主题激活时挡人（hol 字段，collide 里过滤），非当前主题不留隐形墙。
+for (const [bx, bz] of BENCH_SPOTS) CIRCLES.push({ x: bx, z: bz, r: 0.85 });
+for (const [lx, lz] of HOL_LAMPS) CIRCLES.push({ x: lx, z: lz, r: 0.3 });
+for (const [fx, fz] of FENCE_SPOTS) CIRCLES.push({ x: fx, z: fz, r: 0.16 });
+for (const [tx, tz] of TREE_SPOTS) CIRCLES.push({ x: tx, z: tz, r: 0.55 });
+for (const [rx, rz, rr] of ROCK_SPOTS) CIRCLES.push({ x: rx, z: rz, r: rr });
+for (const [sx, sz] of SIGN_POSTS) CIRCLES.push({ x: sx, z: sz, r: 0.22 });
+for (const lx of [-4.9, 4.9]) CIRCLES.push({ x: lx, z: -23.4, r: 0.22 }); // 道馆灯笼柱
+// 广场节日中心件（±7.6,9.2）与各主题门前件
+CIRCLES.push({ x: 7.6, z: 9.2, r: 2.0, hol: 'christmas' }, { x: -7.6, z: 9.2, r: 1.35, hol: 'christmas' });
+CIRCLES.push({ x: 7.6, z: 9.2, r: 1.5, hol: 'abigail' }, { x: 7.6, z: 9.2, r: 1.5, hol: 'aaron' });
+for (const k of ['abigail', 'aaron'])
+  for (const ax of [-5.6, 5.6]) CIRCLES.push({ x: ax, z: 3.0, r: 0.45, hol: k }); // 气球拱脚
+CIRCLES.push({ x: 7.6, z: 9.2, r: 0.85, hol: 'easter' }, { x: -7.6, z: 9.2, r: 0.65, hol: 'easter' });
+for (const [ex, ez] of [[-6, 2], [6.8, 1.8], [-11.5, -9.5], [11.5, -10.5], [-6.8, -18], [7.2, -20], [-16, 14], [17, 13.5], [7.6, -12.5], [-9, -14]])
+  CIRCLES.push({ x: ex, z: ez, r: 0.35, hol: 'easter' });
+CIRCLES.push({ x: 7.6, z: 9.2, r: 1.85, hol: 'thanksgiving' }, { x: -7.6, z: 9.2, r: 1.5, hol: 'thanksgiving' });
+CIRCLES.push({ x: 7.6, z: 9.2, r: 1.25, hol: 'halloween' }, { x: -7.6, z: 9.2, r: 0.85, hol: 'halloween' });
+for (const [tx, tz] of [[-13.8, 16.8], [-12.2, 18.2], [16.2, 19.8]])
+  CIRCLES.push({ x: tx, z: tz, r: 0.7, hol: 'halloween' }); // 墓碑
+for (const hx of HOL_HOUSE_X) {
+  CIRCLES.push({ x: hx + 5.9, z: -23.4, r: 0.75, hol: 'christmas' }); // 门前小树
+  CIRCLES.push({ x: hx - 5.9, z: -23.4, r: 0.55, hol: 'springfestival' }); // 梅花枝
+  for (const gx of [-5.6, 5.6]) {
+    CIRCLES.push({ x: hx + gx, z: -23.6, r: 0.55, hol: 'springfestival' }); // 金元宝
+    CIRCLES.push({ x: hx + gx, z: -23.2, r: 0.45, hol: 'easter' }); // 门前彩蛋
+    CIRCLES.push({ x: hx + gx, z: -23.2, r: 0.6, hol: 'thanksgiving' }); // 门前南瓜
+    CIRCLES.push({ x: hx + gx, z: -23.2, r: 0.6, hol: 'halloween' }); // 门前南瓜灯
+  }
+  CIRCLES.push({ x: hx + 6.4, z: -23.0, r: 0.55, hol: 'halloween' }); // 门前幽灵
+}
 function renderHolidayBadge() {
   const el = document.getElementById('holidayBadge');
   if (!el) return;
@@ -3764,6 +3864,7 @@ function collide(p) {
     }
   }
   for (const c of CIRCLES) {
+    if (c.hol && c.hol !== activeHoliday) continue; // 节日件只在对应主题挡人
     const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz);
     if (d < c.r + 0.6) {
       if (d < 0.001) p.z = c.z + c.r + 0.6;
