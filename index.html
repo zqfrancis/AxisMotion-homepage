@@ -103,12 +103,36 @@
   .bigbtn:active { transform: scale(.96); }
   .overlay a { color: #9ec2ff; font-size: 14px; margin-top: 18px; }
   /* menu */
-  #menu, #selectPanel {
+  #menu, #selectPanel, #elevatorPanel {
     position: fixed; inset: 0; z-index: 20; display: none;
     background: rgba(10,16,32,.92); touch-action: pan-y; overflow-y: auto; padding: 24px 18px 40px;
   }
-  #menu.show, #selectPanel.show { display: block; }
-  #menu h2, #selectPanel h2 { text-align: center; font-size: 24px; margin: 8px 0 18px; }
+  #menu.show, #selectPanel.show, #elevatorPanel.show { display: block; }
+  #menu h2, #selectPanel h2, #elevatorPanel h2 { text-align: center; font-size: 24px; margin: 8px 0 18px; }
+  #elevatorPanel .fcard {
+    display: flex; align-items: center; gap: 14px; width: 100%; max-width: 520px;
+    margin: 0 auto 12px; padding: 14px 16px; text-align: left; cursor: pointer;
+    border-radius: 16px; background: rgba(255,255,255,.07);
+    border: 1px solid rgba(255,255,255,.12); color: #fff; font: inherit;
+  }
+  #elevatorPanel .fcard:active { transform: scale(.98); }
+  #elevatorPanel .fcard:disabled { opacity: .55; cursor: default; }
+  #elevatorPanel .fnum {
+    flex: 0 0 auto; width: 52px; height: 52px; border-radius: 50%;
+    background: #ffd32a; color: #222; font-size: 24px; font-weight: 800;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #elevatorPanel .fthumbs { display: flex; gap: 6px; flex: 0 0 auto; }
+  #elevatorPanel .fthumbs img { width: 40px; height: 56px; object-fit: cover; border-radius: 6px; border: 1px solid rgba(255,255,255,.3); }
+  #elevatorPanel .fmeta { min-width: 0; }
+  #elevatorPanel .fmeta b { font-size: 18px; }
+  #elevatorPanel .fmeta span { display: block; margin-top: 3px; font-size: 13.5px; color: #9fb0d0; line-height: 1.45; }
+  #elevatorPanel .ftag { color: #ffd32a; font-weight: 700; }
+  @media (max-width: 560px) {
+    #elevatorPanel .fthumbs img { width: 32px; height: 45px; }
+    #elevatorPanel .fnum { width: 44px; height: 44px; font-size: 20px; }
+    #elevatorPanel .fcard { gap: 10px; padding: 12px; }
+  }
   #menu .mcard, #selectPanel .mcard {
     display: block; max-width: 520px; margin: 0 auto 12px; padding: 16px 18px;
     border-radius: 16px; background: rgba(255,255,255,.07);
@@ -116,7 +140,7 @@
   }
   #menu .mcard b, #selectPanel .mcard b { font-size: 18px; }
   #menu .mcard span, #selectPanel .mcard span { display: block; margin-top: 4px; font-size: 13.5px; color: #9fb0d0; line-height: 1.5; }
-  #menuClose, #selectClose {
+  #menuClose, #selectClose, #elevatorClose {
     display: block; margin: 22px auto 0; cursor: pointer;
     border: 1px solid rgba(255,255,255,.4); background: transparent; color: #fff;
     border-radius: 999px; padding: 10px 30px; font-size: 15px; font-weight: 700;
@@ -189,6 +213,12 @@
   <h2 id="selectTitle"></h2>
   <div id="selectList"></div>
   <button id="selectClose"></button>
+</div>
+
+<div id="elevatorPanel">
+  <h2 id="elevatorTitle"></h2>
+  <div id="elevatorList"></div>
+  <button id="elevatorClose"></button>
 </div>
 
 <script type="module">
@@ -1507,6 +1537,7 @@ function interactables() {
   if (area === 'game') {
     // 一楼大厅最新 4 张（y=0），二楼客厅早期 2 张 + 电视（y=GY）；每层 ≤4 张
     return [
+      ...elevatorActs('game'),
       { x: 500, z: -6.5, r: 4, y: GY, zh: '走到电视前选游戏', en: 'Step up to the TV to pick a game', btnZh: '选游戏', btnEn: 'Pick', run: openGamePanel },
       { x: 500, z: -5.0, r: 3.4, y: 0, zh: '打开雪迹世界 · SnowTrace World', en: 'Open SnowTrace World', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[SNOWTRACE].url },
       { x: 492.2, z: -3.2, r: 3, y: 0, zh: '打开雪舞世界', en: 'Open Snow Dance World', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[7].url },
@@ -1528,6 +1559,7 @@ function interactables() {
   if (area === 'tool') {
     // 一楼大厅最新 4 张（y=0），二楼客厅最早 1 张 + 电视（y=GY）；每层 ≤4 张
     return [
+      ...elevatorActs('tool'),
       { x: 680, z: -6.5, r: 4, y: GY, zh: '走到电视前选工具', en: 'Step up to the TV to pick a tool', btnZh: '选工具', btnEn: 'Pick', run: () => openAppPanel([8, 9, 10, 11, 12], '选个工具', 'Pick a tool') },
       { x: 687.8, z: -3.2, r: 3, y: GY, zh: '打开海天雪线', en: 'Open Sea-to-Sky Snowline', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[8].url },
       { x: 672, z: 3.5, r: 3, y: 0, zh: '打开客户管理系统', en: 'Open Customer Manager', btnZh: '进入', btnEn: 'Enter', run: () => window.location.href = APPS[9].url },
@@ -1943,7 +1975,7 @@ function buildHall(cx, rugColor) {
     bulb.position.set(lx, GY - 1.72, lz); scene.add(bulb);
     addGlow(scene, lx, GY - 1.72, lz, 2.2);
   }
-  for (const [px, pz] of [[cx - 9.4, 6.6], [cx - 9.4, -6.6], [cx + 3.4, -6.6]]) {
+  for (const [px, pz] of [[cx - 9.4, 6.6], [cx - 5.2, -6.7], [cx + 3.4, -6.6]]) { // 西北角留给电梯门
     const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.32, 0.7, 10), mat(0xa3542e));
     pot.position.set(px, 0.35, pz); scene.add(pot);
     const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.72, 1),
@@ -2001,6 +2033,161 @@ function buildLivingRoom(cx, opts) {
   grp.rotation.y = o.ry || 0;
   if (o.scale) grp.scale.setScalar(o.scale);
   scene.add(grp);
+}
+
+
+// ---- 电梯（2026-12-18 Francis 定）----
+// 长期规则：2 层及以上的房子，每层楼在螺旋楼梯另一侧（西北侧西墙）设电梯口，
+// 走近选楼层，菜单带该层 app/游戏小图+名字；以后盖 3 楼 4 楼时往 HOUSE_FLOORS
+// 对应房子 floors 数组加一层（y=楼面高、apps=该层海报、living=客厅电视层），
+// 电梯门与选层菜单自动生成。1 层房子（道馆/琴房）不装电梯，盖到 2 层时在此登记即自动加。
+const HOUSE_FLOORS = {
+  game: { cx: 500, zh: '游戏屋', en: 'Game House', floors: [
+    { y: 0, apps: [SNOWTRACE, 7, 5, 4] },          // 一楼大厅最新 4 张
+    { y: GY, apps: [0, 2], living: true },          // 二楼客厅（顶楼）
+  ] },
+  tool: { cx: 680, zh: '工具屋', en: 'Tool House', floors: [
+    { y: 0, apps: [9, 10, 11, 12] },                // 一楼大厅最新 4 张
+    { y: GY, apps: [8], living: true },             // 二楼客厅（顶楼）
+  ] },
+};
+const ELEV_Z = -5.9; // 电梯门中心 z（西墙，螺旋梯在东南角，电梯在另一侧西北）
+const ELEV_DOORS = {}; // area -> [{left, right}] 每层双开门
+let elevRide = null; // {area, from, to, t, phase, teleported}
+function makeElevatorSign(floorNo) {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 150;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#141a26'; g.fillRect(0, 0, 512, 150);
+  g.strokeStyle = '#c9a227'; g.lineWidth = 6; g.strokeRect(6, 6, 500, 138);
+  g.fillStyle = '#ffd32a'; g.beginPath(); g.arc(78, 75, 52, 0, 7); g.fill();
+  g.fillStyle = '#222'; g.font = 'bold 64px sans-serif'; g.textAlign = 'center';
+  g.fillText(String(floorNo), 78, 98);
+  g.fillStyle = '#fff'; g.textAlign = 'left';
+  g.font = 'bold 54px sans-serif';
+  g.fillText(lang === 'zh' ? '电梯' : 'Elevator', 155, 82);
+  g.font = '30px sans-serif'; g.fillStyle = '#9fb0d0';
+  g.fillText(lang === 'zh' ? 'Elevator · 选楼层' : 'Pick a floor', 157, 124);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return tex;
+}
+function buildElevator(areaKey) {
+  const house = HOUSE_FLOORS[areaKey];
+  if (!house || house.floors.length < 2) return; // 1 层不装电梯
+  const cx = house.cx;
+  ELEV_DOORS[areaKey] = [];
+  const metal = new THREE.MeshLambertMaterial({ color: 0xb8c0cc });
+  const metalDark = new THREE.MeshLambertMaterial({ color: 0x8b95a5 });
+  house.floors.forEach((fl, idx) => {
+    const y = fl.y;
+    // 井道暗腔 + 顶部暖光条（开门时透光）
+    const cavity = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 3.3), mat(0x1a140d));
+    cavity.rotation.y = Math.PI / 2; cavity.position.set(cx - 10.97, y + 1.65, ELEV_Z); scene.add(cavity);
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 2.0), lampGlow);
+    strip.position.set(cx - 10.9, y + 3.18, ELEV_Z); scene.add(strip);
+    // 门框：两侧立柱 + 门楣横梁（木框金边，与世界美术一致）
+    for (const pz of [ELEV_Z - 1.38, ELEV_Z + 1.38]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.42, 3.72, 0.34), trimWoodMat);
+      post.position.set(cx - 10.62, y + 1.86, pz); post.castShadow = true; scene.add(post);
+      const gold = new THREE.Mesh(new THREE.BoxGeometry(0.44, 3.72, 0.08), mat(0xc9a227));
+      gold.position.set(cx - 10.62, y + 1.86, pz + (pz < ELEV_Z ? 0.2 : -0.2)); scene.add(gold);
+    }
+    const header = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.36, 3.1), trimWoodMat);
+    header.position.set(cx - 10.62, y + 3.62, ELEV_Z); scene.add(header);
+    // 双开金属门（带竖槽纹 + 中缝金条），开门时沿 z 向两侧滑开
+    const doors = [];
+    for (const side of [-1, 1]) {
+      const door = new THREE.Group();
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.14, 3.3, 1.14), metal);
+      panel.castShadow = true; door.add(panel);
+      for (const gz of [-0.34, 0, 0.34]) {
+        const groove = new THREE.Mesh(new THREE.BoxGeometry(0.05, 3.0, 0.07), metalDark);
+        groove.position.set(0.08, 0, gz); door.add(groove);
+      }
+      const seam = new THREE.Mesh(new THREE.BoxGeometry(0.06, 3.3, 0.09), mat(0xc9a227));
+      seam.position.set(0.08, 0, -side * 0.55); door.add(seam);
+      const win = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.9, 0.34),
+        new THREE.MeshBasicMaterial({ color: 0xffe2a8 }));
+      win.position.set(0.08, 0.75, side * 0.18); door.add(win); // 门上小窗透暖光
+      door.position.set(cx - 10.72, y + 1.65, ELEV_Z + side * 0.58);
+      scene.add(door); doors.push(door);
+    }
+    ELEV_DOORS[areaKey].push(doors);
+    // 门楣招牌（楼层号 + 电梯/Elevator，中英随语言重绘）+ 指示灯（夜里发光）
+    const signMat = new THREE.MeshBasicMaterial({ map: makeElevatorSign(idx + 1) });
+    signMats.push({ mat: signMat, redraw: () => makeElevatorSign(idx + 1) });
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 0.73), signMat);
+    sign.rotation.y = Math.PI / 2; sign.position.set(cx - 10.38, y + 4.18, ELEV_Z); scene.add(sign);
+    for (const lz of [ELEV_Z - 1.05, ELEV_Z + 1.05]) {
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), lampGlow);
+      lamp.position.set(cx - 10.38, y + 3.62, lz); scene.add(lamp);
+      addGlow(scene, cx - 10.3, y + 3.62, lz, 1.5);
+    }
+    // 呼梯按钮面板（门侧，上下箭头灯）
+    const btnPanel = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.85, 0.34), metalDark);
+    btnPanel.position.set(cx - 10.72, y + 1.5, ELEV_Z + 1.72); scene.add(btnPanel);
+    for (const [by, c] of [[0.2, 0x2ed573], [-0.2, 0xffd32a]]) {
+      const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.06, 12),
+        new THREE.MeshBasicMaterial({ color: c }));
+      btn.rotation.z = Math.PI / 2;
+      btn.position.set(cx - 10.63, y + 1.5 + by, ELEV_Z + 1.72); scene.add(btn);
+    }
+    // 门槛金条
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.05, 2.5), mat(0xc9a227));
+    sill.position.set(cx - 10.45, y + 0.03, ELEV_Z); scene.add(sill);
+    // 电梯井碰撞（只挡本层的人）
+    ROOMS[areaKey].boxes.push({ x: cx - 10.62, z: ELEV_Z, hx: 0.32, hz: 1.42, y });
+  });
+}
+function elevatorActs(areaKey) {
+  const house = HOUSE_FLOORS[areaKey];
+  if (!house || house.floors.length < 2) return [];
+  return house.floors.map(fl => ({
+    x: house.cx - 9.2, z: ELEV_Z, r: 2.8, y: fl.y,
+    zh: '乘电梯选楼层', en: 'Take the elevator', btnZh: '选楼层', btnEn: 'Floors',
+    run: () => openElevatorPanel(areaKey),
+  }));
+}
+function currentFloorIdx(areaKey) {
+  const floors = HOUSE_FLOORS[areaKey].floors;
+  let best = 0, bd = 1e9;
+  floors.forEach((fl, i) => { const d = Math.abs(feetY - fl.y); if (d < bd) { bd = d; best = i; } });
+  return best;
+}
+function setElevatorDoor(areaKey, idx, amt) { // amt 0 关 1 开
+  const doors = ELEV_DOORS[areaKey] && ELEV_DOORS[areaKey][idx];
+  if (!doors) return;
+  const ease = amt * amt * (3 - 2 * amt);
+  doors[0].position.z = ELEV_Z - 0.58 - ease * 0.98;
+  doors[1].position.z = ELEV_Z + 0.58 + ease * 0.98;
+}
+function startElevatorRide(areaKey, toIdx) {
+  const from = currentFloorIdx(areaKey);
+  if (toIdx === from || elevRide) return;
+  elevRide = { area: areaKey, from, to: toIdx, t: 0, phase: 0, teleported: false };
+  yaw = Math.PI / 2; pitch = 0; // 面向电梯门
+  hidePrompt();
+}
+function updateElevator(dt) {
+  if (!elevRide) return;
+  const DUR = [0.55, 0.45, 0.55, 0.45]; // 开出发层门 / 关门 / 开到达层门 / 关门
+  elevRide.t += dt;
+  const { area: a, from, to, phase } = elevRide;
+  const k = Math.min(1, elevRide.t / DUR[phase]);
+  if (phase === 0) setElevatorDoor(a, from, k);
+  else if (phase === 1) setElevatorDoor(a, from, 1 - k);
+  else if (phase === 2) {
+    if (!elevRide.teleported) {
+      elevRide.teleported = true;
+      const house = HOUSE_FLOORS[a], fl = house.floors[to];
+      player.set(house.cx - 8.4, EYE + fl.y, ELEV_Z); // 到达层电梯口前方
+      feetY = fl.y; stairOn = false; teleportGrace = 0.9;
+      yaw = -Math.PI / 2; pitch = 0; // 面向室内
+    }
+    setElevatorDoor(a, to, k);
+  } else setElevatorDoor(a, to, 1 - k);
+  if (elevRide.t >= DUR[phase]) {
+    elevRide.t = 0; elevRide.phase++;
+    if (elevRide.phase >= DUR.length) elevRide = null;
+  }
 }
 
 // ---- 游戏屋室内：两层楼（2026-12-18 Francis 定，规则已推广到所有房子）----
@@ -2304,6 +2491,9 @@ for (const [bz, c] of [[-2, 0x22d3ee], [0.5, 0xff6b35]]) {
   const poster = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 3.4), pMat);
   poster.position.set(688, 3, pz + 0.28); scene.add(poster);
 }
+
+buildElevator('game'); // 游戏屋电梯（2 层，螺旋梯另一侧）
+buildElevator('tool'); // 工具屋电梯（2 层，螺旋梯另一侧）
 
 /* ============ 天气 + 昼夜环境系统 ============
    天气：浏览器定位（点按钮才请求；有缓存位置则自动用）+ Open-Meteo 免费 API；
@@ -2712,7 +2902,8 @@ document.addEventListener('pointerlockchange', () => {
   document.getElementById('cross').style.display = locked ? 'block' : 'none';
   const menuOpen = document.getElementById('menu').classList.contains('show');
   const selectOpen = document.getElementById('selectPanel').classList.contains('show');
-  if (!locked && !menuOpen && !selectOpen) {
+  const elevatorOpen = document.getElementById('elevatorPanel').classList.contains('show');
+  if (!locked && !menuOpen && !selectOpen && !elevatorOpen) {
     // 退出锁定后回到开始界面（除非正在看菜单）
     if (started) showStart(true);
   }
@@ -2822,6 +3013,7 @@ function loop(now) {
   if (keys['KeyA'] || keys['ArrowLeft']) fx -= 1;
   if (keys['KeyD'] || keys['ArrowRight']) fx += 1;
   fx += joyVec.x; fz += joyVec.y;
+  if (elevRide) { fx = 0; fz = 0; } // 乘电梯时站稳，门开合+传送由 updateElevator 驱动
   const len = Math.hypot(fx, fz);
   if (len > 0) {
     fx /= Math.max(1, len); fz /= Math.max(1, len);
@@ -2913,6 +3105,7 @@ function loop(now) {
     btnEnterEl.textContent = lang === 'zh' ? currentAct.btnZh : currentAct.btnEn;
     promptEl.classList.add('show');
   } else promptEl.classList.remove('show');
+  try { updateElevator(dt); } catch (e) { if (!loopErrLogged) { loopErrLogged = true; console.error(e); } }
   try { updateTrain(dt); } catch (e) { if (!loopErrLogged) { loopErrLogged = true; console.error(e); } }
   try { updateEnvironment(dt, now); } catch (e) { if (!loopErrLogged) { loopErrLogged = true; console.error(e); } }
   try { updatePolish(dt, now); } catch (e) { if (!loopErrLogged) { loopErrLogged = true; console.error(e); } }
@@ -3015,6 +3208,51 @@ function openGamePanel() {
   document.getElementById('selectPanel').classList.add('show');
   if (document.pointerLockElement) document.exitPointerLock();
 }
+
+const ELEV_THUMBS = {}; // appIdx+lang -> 海报小图 dataURL（复用墙上海报画）
+function posterThumb(appIdx) {
+  const key = appIdx + ':' + lang;
+  if (!ELEV_THUMBS[key]) ELEV_THUMBS[key] = makePosterArt(appIdx).image.toDataURL();
+  return ELEV_THUMBS[key];
+}
+function openElevatorPanel(areaKey) {
+  const house = HOUSE_FLOORS[areaKey];
+  if (!house || elevRide) return;
+  const cur = currentFloorIdx(areaKey);
+  document.getElementById('elevatorTitle').textContent =
+    (lang === 'zh' ? house.zh + ' · 电梯' : house.en + ' · Elevator');
+  document.getElementById('elevatorClose').textContent = T[lang].close;
+  const list = document.getElementById('elevatorList');
+  list.innerHTML = '';
+  // 从顶楼往下列（像电梯按钮），每层：楼层号 + 该层 app/游戏小图 + 名字
+  for (let idx = house.floors.length - 1; idx >= 0; idx--) {
+    const fl = house.floors[idx];
+    const card = document.createElement('button');
+    card.className = 'fcard';
+    card.disabled = idx === cur;
+    const names = fl.apps.map(i => lang === 'zh' ? APPS[i].zh : APPS[i].en).join(' · ');
+    const tags = [
+      fl.living ? '<span class="ftag">' + (lang === 'zh' ? '客厅 · 电视' : 'Living room · TV') + '</span>' : '',
+      idx === cur ? '<span class="ftag">' + (lang === 'zh' ? '当前楼层' : 'You are here') + '</span>' : '',
+    ].filter(Boolean).join(' ');
+    card.innerHTML =
+      '<span class="fnum">' + (idx + 1) + '</span>' +
+      '<span class="fthumbs">' + fl.apps.map(i => '<img alt="" src="' + posterThumb(i) + '">').join('') + '</span>' +
+      '<span class="fmeta"><b>' + (idx + 1) + (lang === 'zh' ? ' 楼' : 'F') + '</b> ' + tags +
+      '<span>' + names + '</span></span>';
+    card.addEventListener('click', () => {
+      document.getElementById('elevatorPanel').classList.remove('show');
+      startElevatorRide(areaKey, idx);
+    });
+    list.appendChild(card);
+  }
+  document.getElementById('elevatorPanel').classList.add('show');
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+document.getElementById('elevatorClose').addEventListener('click', () => {
+  document.getElementById('elevatorPanel').classList.remove('show');
+  if (started && !isTouch) canvas.requestPointerLock();
+});
 document.getElementById('selectClose').addEventListener('click', () => {
   document.getElementById('selectPanel').classList.remove('show');
   if (started && !isTouch) canvas.requestPointerLock();
