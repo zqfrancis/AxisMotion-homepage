@@ -3055,6 +3055,305 @@ function holBat(parent, key, x, y, z, s) {
   holAnim(key, g, 'bat');
   return g;
 }
+
+/* ---- Abigail 生日梦幻件（原创低模：独角兽/冰雪城堡/海岛帆船，无版权形象）---- */
+function holUnicorn(parent, key, x, y, z, s, ry) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s || 1);
+  g.rotation.y = ry || 0; parent.add(g);
+  const white = hMat(0xffffff), pink = hMat(0xffb6c9);
+  const rainbow = [0xff5c8a, 0xffa502, 0xffd32a, 0x2ed573, 0x4da3ff, 0xc79bff];
+  hAdd(g, hGeo('sph', 0.62), white, 0, 1.02, 0, 0, 0, 0, 1.45, 0.92, 0.82); // 身体（朝 +X）
+  hAdd(g, hGeo('cyl', 0.24, 0.34, 0.85), white, 0.78, 1.42, 0, 0, 0, -0.65); // 脖子
+  hAdd(g, hGeo('sph', 0.34), white, 1.12, 1.78, 0, 0, 0, 0, 1.25, 0.9, 0.8); // 头
+  hAdd(g, hGeo('sph', 0.2), pink, 1.48, 1.66, 0, 0, 0, 0, 1.2, 0.8, 0.8); // 粉鼻子
+  for (const ez of [-0.16, 0.16]) {
+    hAdd(g, hGeo('cone', 0.09, 0.3), white, 0.92, 2.12, ez, 0, 0, -0.25); // 耳朵
+    hAdd(g, hGeo('sph', 0.055), hMat(0x222222, true), 1.3, 1.86, ez * 1.55); // 眼睛
+    hAdd(g, hGeo('sph', 0.09), pink, 1.34, 1.68, ez * 1.7, 0, 0, 0, 1, 0.8, 0.4); // 腮红
+  }
+  const horn = hAdd(g, hGeo('cone', 0.09, 0.62), hMat(0xffc93c, true), 1.18, 2.28, 0, 0, 0, -0.35); // 金角
+  holAnim(key, horn, 'twinkle');
+  rainbow.forEach((c, i) => { // 彩虹鬃毛：沿脖子一串彩色发束
+    hAdd(g, hGeo('sph', 0.17), hMat(c), 0.98 - i * 0.17, 2.02 - i * 0.16, 0, 0, 0, 0.4, 0.8, 1.5, 0.55);
+  });
+  rainbow.forEach((c, i) => { // 彩虹尾巴
+    hAdd(g, hGeo('cone', 0.13, 0.85), hMat(c), -0.92 - (i % 3) * 0.07, 1.0 - Math.floor(i / 3) * 0.12,
+      (i % 3 - 1) * 0.13, Math.PI, 0, 0.35);
+  });
+  for (const [lx, lz] of [[0.55, 0.3], [0.55, -0.3], [-0.55, 0.3], [-0.55, -0.3]]) {
+    hAdd(g, hGeo('cyl', 0.11, 0.09, 0.78), white, lx, 0.39, lz);
+    hAdd(g, hGeo('cyl', 0.12, 0.13, 0.16), pink, lx, 0.08, lz); // 粉蹄子
+  }
+  hAdd(g, hGeo('box', 0.72, 0.12, 0.78), hMat(0xff8fab), -0.05, 1.5, 0); // 粉色鞍毯
+  hAdd(g, hGeo('box', 0.5, 0.1, 0.56), hMat(0xc79bff), -0.05, 1.6, 0);
+  for (let i = 0; i < 5; i++) { // 身边小星星闪烁
+    const a = i / 5 * Math.PI * 2;
+    const star = hAdd(g, hGeo('sph', 0.07), hMat(0xffd32a, true),
+      Math.cos(a) * 1.25, 1.5 + (i % 2) * 0.55, Math.sin(a) * 1.25, 0, 0, 0, 1, 1.7, 0.45);
+    holAnim(key, star, 'twinkle');
+  }
+  return g;
+}
+function holIceCrystals(parent, x, y, z, s) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s || 1); parent.add(g);
+  const ice = new THREE.MeshLambertMaterial({ color: 0x9fdcff, transparent: true, opacity: 0.88 });
+  const ice2 = new THREE.MeshLambertMaterial({ color: 0xd6f2ff, transparent: true, opacity: 0.92 });
+  [[0, 1.15, 0, 0.3, 0], [-0.42, 0.8, 0.18, 0.22, 0.35], [0.44, 0.9, -0.12, 0.24, -0.3],
+   [-0.2, 0.55, -0.38, 0.16, 0.2], [0.28, 0.5, 0.36, 0.15, -0.45]].forEach(([cx2, h, cz2, r, tilt], i) => {
+    hAdd(g, hGeo('cone', r, h * 2), i % 2 ? ice2 : ice, cx2, h, cz2, tilt * 0.4, 0, tilt);
+  });
+  hAdd(g, hGeo('cyl', 0.72, 0.85, 0.16), hMat(0xeaf7ff), 0, 0.08, 0); // 雪底座
+  return g;
+}
+function holIceCastle(parent, key, x, y, z, s, ry) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s || 1);
+  g.rotation.y = ry || 0; parent.add(g);
+  const wall = hMat(0xbfe6ff), roof = hMat(0x5aa7e8), snow = hMat(0xffffff);
+  hAdd(g, hGeo('cyl', 1.55, 1.75, 0.3), snow, 0, 0.15, 0); // 雪地基座
+  hAdd(g, hGeo('box', 1.9, 1.5, 1.5), wall, 0, 1.0, 0); // 主堡
+  hAdd(g, hGeo('cone', 1.55, 1.15), roof, 0, 2.3, 0, 0, Math.PI / 4);
+  hAdd(g, hGeo('sph', 0.42), snow, 0, 2.82, 0, 0, 0, 0, 1, 0.55, 1); // 雪顶
+  for (const [tx, tz, th] of [[-1.05, 0.55, 2.5], [1.05, 0.55, 2.9], [0, -0.85, 3.4]]) {
+    hAdd(g, hGeo('cyl', 0.42, 0.5, th), wall, tx, th / 2 + 0.25, tz);
+    hAdd(g, hGeo('cone', 0.58, 1.0), roof, tx, th + 0.72, tz);
+    hAdd(g, hGeo('sph', 0.3), snow, tx, th + 1.18, tz, 0, 0, 0, 1, 0.55, 1);
+    hAdd(g, hGeo('box', 0.2, 0.34, 0.06), hMat(0xffe2a8, true), tx, th * 0.62, tz + 0.46); // 暖窗
+  }
+  hAdd(g, hGeo('box', 0.55, 0.95, 0.08), hMat(0x2a5a8a), 0, 0.78, 0.78); // 冰门
+  hAdd(g, hGeo('tor', 0.34, 0.07), hMat(0x9fdcff, true), 0, 1.32, 0.8);
+  const flag = hAdd(g, hGeo('box', 0.62, 0.34, 0.04), hMat(0xff8fab, true), 0.34, 4.85, -0.85);
+  hAdd(g, hGeo('cyl', 0.03, 0.03, 0.9), hMat(0x8a6a42), 0, 4.55, -0.85);
+  holAnim(key, flag, 'sway');
+  holIceCrystals(g, -1.45, 0.2, 0.95, 0.75);
+  holIceCrystals(g, 1.5, 0.2, 0.8, 0.6);
+  addGlow(g, 0, 2.2, 0.6, 2.4);
+  return g;
+}
+function holTropicalFlower(parent, x, y, z, color, s) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s || 1); parent.add(g);
+  for (let i = 0; i < 5; i++) {
+    const a = i / 5 * Math.PI * 2;
+    hAdd(g, hGeo('sph', 0.13), hMat(color), Math.cos(a) * 0.15, 0, Math.sin(a) * 0.15, 0, 0, 0, 1, 0.45, 1);
+  }
+  hAdd(g, hGeo('sph', 0.09), hMat(0xffd32a, true), 0, 0.04, 0);
+  return g;
+}
+function holSailboat(parent, key, x, y, z, s, ry) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s || 1);
+  g.rotation.y = ry || 0; parent.add(g);
+  // 沙滩垫 + 船体（原创海岛小帆船）
+  hAdd(g, hGeo('cyl', 1.7, 1.9, 0.18), hMat(0xf2ddae), 0, 0.09, 0);
+  hAdd(g, hGeo('box', 2.3, 0.42, 0.85), hMat(0x9a5a34), 0, 0.42, 0);
+  hAdd(g, hGeo('cone', 0.44, 0.95), hMat(0x9a5a34), 1.55, 0.42, 0, 0, 0, -Math.PI / 2);
+  hAdd(g, hGeo('box', 2.35, 0.12, 0.92), hMat(0xff8fab), 0, 0.68, 0); // 粉色船沿
+  hAdd(g, hGeo('cyl', 0.05, 0.06, 2.7), hMat(0x6b4a2f), 0.1, 1.95, 0); // 桅杆
+  const sail = hAdd(g, hGeo('cone', 0.95, 2.1), new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }),
+    0.62, 2.0, 0, 0, 0, 0.22, 1, 1, 0.1); // 主帆（压扁的锥）
+  hAdd(g, hGeo('cone', 0.62, 1.5), new THREE.MeshLambertMaterial({ color: 0xffd6e8, side: THREE.DoubleSide }),
+    -0.45, 1.8, 0, 0, 0, -0.3, 1, 1, 0.1);
+  const flag = hAdd(g, hGeo('box', 0.5, 0.28, 0.04), hMat(0xff5c8a, true), 0.38, 3.35, 0);
+  holAnim(key, flag, 'sway');
+  holAnim(key, sail, 'sway');
+  // 椰子树
+  const palm = new THREE.Group(); palm.position.set(-1.85, 0, -0.7); g.add(palm);
+  for (let i = 0; i < 4; i++)
+    hAdd(palm, hGeo('cyl', 0.11, 0.14, 0.75), hMat(0x8a6a42), i * 0.16, 0.37 + i * 0.68, 0, 0, 0, -0.22);
+  for (let i = 0; i < 7; i++) {
+    const a = i / 7 * Math.PI * 2;
+    hAdd(palm, hGeo('cone', 0.3, 1.7), hMat(i % 2 ? 0x2e9e5b : 0x37b24d),
+      0.64 + Math.cos(a) * 0.72, 3.05, Math.sin(a) * 0.72, Math.sin(a) * 1.15, 0, -Math.cos(a) * 1.15, 1, 1, 0.32);
+  }
+  for (const [cx2, cz2] of [[0.5, 0.22], [0.78, -0.18], [0.62, 0.05]])
+    hAdd(palm, hGeo('sph', 0.17), hMat(0x6b4a2f), cx2, 2.78, cz2); // 椰子
+  // 贝壳 + 热带花
+  for (const [sx, sz, c] of [[1.35, 0.95, 0xffd6e8], [-1.2, 1.05, 0xffffff], [0.4, 1.35, 0xffb6c9]]) {
+    hAdd(g, hGeo('sph', 0.24), hMat(c), sx, 0.24, sz, 0, sx, 0, 1, 0.55, 0.8);
+    hAdd(g, hGeo('tor', 0.13, 0.045), hMat(0xff8fab), sx, 0.3, sz, Math.PI / 2.4);
+  }
+  holTropicalFlower(g, -1.55, 0.3, 0.75, 0xff5c8a, 1.15);
+  holTropicalFlower(g, 1.7, 0.3, -0.65, 0xffa502, 1.0);
+  holTropicalFlower(g, -0.5, 0.3, 1.45, 0xc79bff, 0.95);
+  return g;
+}
+
+/* ---- Aaron 生日单板件（原创低模：单板/板架/跳台/旗门/奖杯/缆车）---- */
+function holSnowboard(parent, x, y, z, s, ry, color, lean) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s || 1);
+  g.rotation.y = ry || 0; parent.add(g);
+  const board = new THREE.Group(); board.rotation.x = lean || 0; g.add(board);
+  hAdd(board, hGeo('box', 0.58, 2.55, 0.09), hMat(color), 0, 1.32, 0);
+  hAdd(board, hGeo('box', 0.58, 0.5, 0.09), hMat(color), 0, 2.72, 0.14, -0.55); // 板头上翘
+  hAdd(board, hGeo('box', 0.58, 0.42, 0.09), hMat(color), 0, 0.02, 0.1, 0.5); // 板尾上翘
+  hAdd(board, hGeo('box', 0.2, 2.3, 0.03), hMat(0xffffff), 0, 1.32, 0.06); // 板面白条
+  hAdd(board, hGeo('box', 0.58, 0.34, 0.03), hMat(0xffd32a), 0, 2.25, 0.06);
+  for (const by of [0.95, 1.65]) { // 固定器
+    hAdd(board, hGeo('box', 0.44, 0.3, 0.16), hMat(0x22262e), 0, by, 0.13);
+    hAdd(board, hGeo('tor', 0.17, 0.045), hMat(0x3a4152), 0, by + 0.12, 0.22, 0.5);
+  }
+  return g;
+}
+function holBoardRack(parent, x, y, z, s, ry) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s || 1);
+  g.rotation.y = ry || 0; parent.add(g);
+  for (const px of [-1.25, 1.25]) hAdd(g, hGeo('box', 0.14, 2.5, 0.14), hMat(0x6b4a2f), px, 1.25, -0.32);
+  hAdd(g, hGeo('box', 2.7, 0.14, 0.14), hMat(0x6b4a2f), 0, 2.42, -0.32);
+  hAdd(g, hGeo('box', 2.7, 0.12, 0.5), hMat(0x8a5a34), 0, 0.06, 0);
+  [0x22d3ee, 0xff6b35, 0x2563eb, 0xffd32a].forEach((c, i) => {
+    holSnowboard(g, -0.92 + i * 0.62, 0.1, 0.02, 0.92, 0, c, -0.16);
+  });
+  return g;
+}
+function holSnowMountain(parent, key, x, y, z, s, ry) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s || 1);
+  g.rotation.y = ry || 0; parent.add(g);
+  hAdd(g, hGeo('cyl', 1.8, 2.05, 0.24), hMat(0xeaf4ff), 0, 0.12, 0); // 雪地基座
+  hAdd(g, hGeo('cone', 1.55, 2.5), new THREE.MeshLambertMaterial({ color: 0x7d93ad, flatShading: true }), 0, 1.45, 0);
+  hAdd(g, hGeo('cone', 0.72, 1.15), hMat(0xffffff), 0, 2.55, 0); // 雪顶
+  // 跳台：雪坡 + 起跳唇 + 落地区
+  hAdd(g, hGeo('box', 1.15, 0.22, 1.9), hMat(0xffffff), 0.95, 0.62, 0.95, -0.42, 0.65);
+  hAdd(g, hGeo('box', 1.15, 0.34, 0.3), hMat(0xd6ecff), 1.62, 1.08, 1.62, -0.42, 0.65);
+  hAdd(g, hGeo('sph', 0.95), hMat(0xeaf4ff), 1.75, 0.05, 1.8, 0, 0, 0, 1.25, 0.32, 1.25);
+  holSnowboard(g, 1.62, 1.32, 1.62, 0.62, 0.65, 0xff6b35, 0); // 跳台上腾空的板（横放感）
+  for (const [tx, tz] of [[-1.35, 0.75], [1.3, -0.85], [-0.95, -1.15]]) { // 小松树
+    hAdd(g, hGeo('cyl', 0.07, 0.09, 0.4), hMat(0x6b4a2f), tx, 0.4, tz);
+    hAdd(g, hGeo('cone', 0.42, 1.0), hMat(0x1e6b34), tx, 1.05, tz);
+    hAdd(g, hGeo('cone', 0.3, 0.75), hMat(0xffffff), tx, 1.42, tz);
+  }
+  const flag = hAdd(g, hGeo('box', 0.66, 0.38, 0.04), hMat(0x2563eb, true), 0.36, 3.55, 0);
+  hAdd(g, hGeo('cyl', 0.03, 0.03, 0.95), hMat(0x8a6a42), 0, 3.3, 0);
+  holAnim(key, flag, 'sway');
+  return g;
+}
+function holGate(parent, x, y, z, color) {
+  const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g);
+  hAdd(g, hGeo('cyl', 0.045, 0.045, 1.7), hMat(color), 0, 0.85, 0);
+  hAdd(g, hGeo('box', 0.62, 0.42, 0.04), hMat(color, true), 0.34, 1.32, 0);
+  hAdd(g, hGeo('sph', 0.09), hMat(0xffffff, true), 0, 1.74, 0);
+  hAdd(g, hGeo('cyl', 0.3, 0.36, 0.14), hMat(0xeaf4ff), 0, 0.07, 0); // 雪堆底座
+  return g;
+}
+function holTrophy(parent, x, y, z, s) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s || 1); parent.add(g);
+  hAdd(g, hGeo('cyl', 0.34, 0.42, 0.16), hMat(0x6b4a2f), 0, 0.08, 0);
+  hAdd(g, hGeo('cyl', 0.09, 0.13, 0.34), hMat(0xc9a227, true), 0, 0.32, 0);
+  hAdd(g, hGeo('cyl', 0.46, 0.24, 0.72), hMat(0xffc93c, true), 0, 0.85, 0); // 金杯身
+  hAdd(g, hGeo('tor', 0.46, 0.055), hMat(0xffd76a, true), 0, 1.21, 0, Math.PI / 2);
+  for (const side of [-1, 1])
+    hAdd(g, hGeo('tor', 0.24, 0.05), hMat(0xffc93c, true), side * 0.5, 0.9, 0, 0, 0, side * 0.3);
+  const star = hAdd(g, hGeo('sph', 0.13), hMat(0xffffff, true), 0, 0.92, 0.4, 0, 0, 0, 1, 1.6, 0.4);
+  return g;
+}
+function holMedals(parent, x, y, z, ry) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry || 0; parent.add(g);
+  [0xffc93c, 0xd7dde8, 0xd98a4b].forEach((c, i) => {
+    const mx = (i - 1) * 0.52;
+    hAdd(g, hGeo('box', 0.13, 0.62, 0.03), hMat(0x2563eb), mx - 0.11, 0.32, 0, 0, 0, 0.32);
+    hAdd(g, hGeo('box', 0.13, 0.62, 0.03), hMat(0xff4757), mx + 0.11, 0.32, 0, 0, 0, -0.32);
+    hAdd(g, hGeo('cyl', 0.21, 0.21, 0.06), hMat(c, true), mx, -0.08, 0, Math.PI / 2);
+    hAdd(g, hGeo('sph', 0.07), hMat(0xffffff, true), mx, -0.08, 0.05, 0, 0, 0, 1, 1.5, 0.4);
+  });
+  return g;
+}
+function holChairlift(parent, key, x, y, z, s, ry) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s || 1);
+  g.rotation.y = ry || 0; parent.add(g);
+  for (const px of [-2.2, 2.2]) { // 支架塔
+    hAdd(g, hGeo('cyl', 0.13, 0.18, 3.6), hMat(0x5a6a7d), px, 1.8, 0);
+    hAdd(g, hGeo('box', 0.16, 0.16, 1.5), hMat(0x5a6a7d), px, 3.62, 0);
+    hAdd(g, hGeo('cyl', 0.55, 0.68, 0.22), hMat(0xeaf4ff), px, 0.11, 0);
+  }
+  for (const cz of [-0.55, 0.55]) // 双向缆索
+    hAdd(g, hGeo('cyl', 0.028, 0.028, 4.5), hMat(0x333a45), 0, 3.55, cz, 0, 0, Math.PI / 2);
+  const chairs = [];
+  for (const [cx2, cz, col] of [[-1.1, -0.55, 0x2563eb], [1.15, 0.55, 0xff6b35]]) {
+    const ch = new THREE.Group(); ch.position.set(cx2, 3.55, cz); g.add(ch);
+    hAdd(ch, hGeo('cyl', 0.04, 0.04, 0.95), hMat(0x5a6a7d), 0, -0.48, 0);
+    hAdd(ch, hGeo('box', 0.95, 0.1, 0.5), hMat(col), 0, -0.98, 0);
+    hAdd(ch, hGeo('box', 0.95, 0.62, 0.09), hMat(col), 0, -0.66, cz < 0 ? 0.26 : -0.26);
+    holSnowboard(ch, 0.32, -1.62, 0, 0.5, Math.PI / 2, 0x22d3ee, 0); // 吊椅下挂单板
+    chairs.push(ch);
+  }
+  g.userData.chairs = chairs;
+  holAnim(key, g, 'chairlift');
+  return g;
+}
+
+/* ---- 春节城堡烟花：粒子池（纯逻辑可 Node 测，THREE 只负责画）----
+   从城堡方向升空、多发错峰爆开；池上限固定复用，白天弱化夜晚最亮。 */
+/*FIREWORKS-START*/
+const FIREWORK_MAX = 1000; // 粒子池上限（手机性能）
+const FIREWORK_COLS = [[1, 0.22, 0.18], [1, 0.78, 0.2], [1, 0.45, 0.7],
+  [0.3, 0.85, 1], [0.35, 1, 0.55], [0.75, 0.5, 1], [1, 0.55, 0.2]];
+function createFireworks(max) {
+  const parts = []; // {x,y,z,vx,vy,vz,life,maxLife,r,g,b,rocket}
+  let timer = 0.2;
+  function spawn(p) { if (parts.length < max) parts.push(p); }
+  function launch(rand) {
+    const c = FIREWORK_COLS[Math.floor(rand() * FIREWORK_COLS.length)];
+    spawn({ x: (rand() - 0.5) * 30, y: 7, z: -74 + (rand() - 0.5) * 8,
+      vx: (rand() - 0.5) * 2.4, vy: 17 + rand() * 4.5, vz: (rand() - 0.5) * 1.6,
+      life: 3, maxLife: 3, r: 1, g: 0.85, b: 0.45, rocket: true, burst: c });
+  }
+  function explode(p, rand) {
+    const n = 90 + Math.floor(rand() * 45);
+    const gold = rand() < 0.45;
+    for (let i = 0; i < n; i++) {
+      const th = rand() * Math.PI * 2, ph = Math.acos(2 * rand() - 1);
+      const sp = 5.5 + rand() * 6;
+      const c = (gold && i % 3 === 0) ? [1, 0.82, 0.3] : p.burst;
+      const life = 1.5 + rand() * 1.0;
+      spawn({ x: p.x, y: p.y, z: p.z,
+        vx: Math.sin(ph) * Math.cos(th) * sp, vy: Math.cos(ph) * sp * 0.92 + 1.2,
+        vz: Math.sin(ph) * Math.sin(th) * sp,
+        life, maxLife: life, r: c[0], g: c[1], b: c[2], rocket: false });
+    }
+  }
+  return {
+    parts,
+    update(dt, night, rand) {
+      rand = rand || Math.random;
+      timer -= dt;
+      const interval = 1.15 - 0.68 * night; // 夜晚更密（约 0.47s 一发），白天稀疏
+      if (timer <= 0) { launch(rand); timer = interval * (0.75 + rand() * 0.6); }
+      for (let i = parts.length - 1; i >= 0; i--) {
+        const p = parts[i];
+        p.life -= dt;
+        if (p.rocket) {
+          p.vy -= 7.5 * dt;
+          // 上升拖尾火花
+          spawn({ x: p.x, y: p.y - 0.4, z: p.z, vx: (rand() - 0.5) * 0.7,
+            vy: -1.6 - rand(), vz: (rand() - 0.5) * 0.7,
+            life: 0.55, maxLife: 0.55, r: 1, g: 0.72, b: 0.3, rocket: false });
+          if (p.vy < 2.2 || p.y > 46) { explode(p, rand); parts.splice(i, 1); continue; }
+        } else {
+          p.vy -= 5.2 * dt;
+          const drag = Math.max(0, 1 - 0.55 * dt);
+          p.vx *= drag; p.vz *= drag; p.vy *= Math.max(0, 1 - 0.18 * dt);
+        }
+        p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+        if (p.life <= 0) parts.splice(i, 1);
+      }
+      return parts.length;
+    },
+  };
+}
+/*FIREWORKS-END*/
+function holFireworks(parent, key) {
+  const fw = createFireworks(FIREWORK_MAX);
+  const pos = new Float32Array(FIREWORK_MAX * 3);
+  const col = new Float32Array(FIREWORK_MAX * 3);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setDrawRange(0, 0);
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({
+    size: 0.62, map: holDotTex(), vertexColors: true, transparent: true,
+    opacity: 0.95, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+  pts.frustumCulled = false; parent.add(pts);
+  holidayAnims.push({ key, obj: pts, type: 'fireworks', fw, pos, col });
+  return pts;
+}
+
 let _holDotTex = null;
 function holDotTex() { // 柔边圆点纹理（粒子用，不依赖天气系统雪纹理的定义顺序）
   if (_holDotTex) return _holDotTex;
@@ -3158,6 +3457,7 @@ function holOutdoorStrings(g, key, make, n) {
   const lanternStr = (p, k, x, y, z, i) => { if (i % 2 === 0) holLantern(p, k, x, y - 0.55, z, 0.85); };
   holOutdoorStrings(g, key, lanternStr, 12);
   holBanner(g, 0, 6.4, 10, 0, 9, 1.9, '#b91c1c', '#ffd32a', '新春快乐 · 万事如意', 'Happy Spring Festival', '🧧 恭喜发财 🧧');
+  holFireworks(g, key); // 城堡上空持续烟花（粒子池上限 FIREWORK_MAX，夜晚最亮）
   for (const hx of HOL_HOUSE_X) {
     const two = hx === -20 || hx === 40;
     // 门两侧红灯笼 + 春联（避门洞）+ 横批
@@ -3196,6 +3496,24 @@ function holOutdoorStrings(g, key, make, n) {
   }
 }
 
+/* Abigail/Aaron 室外新件落点（主题层，只读基础设施坐标）：
+   广场西侧中心件与东侧蛋糕镜像；西南/东南草地件在围栏外；旗门在大道两侧路缘外。
+   构建与 hol 碰撞共用此表，改位置只改这里。 */
+const HOL_EXTRA_OUT = [
+  { key: 'abigail', name: 'unicorn', x: -7.6, z: 9.2, r: 1.25 },
+  { key: 'abigail', name: 'icecastle', x: -13.8, z: 16.5, r: 1.75 },
+  { key: 'abigail', name: 'sailboat', x: 15.8, z: 20, r: 1.95 },
+  { key: 'aaron', name: 'mountain', x: -7.6, z: 9.2, r: 2.1 },
+  { key: 'aaron', name: 'podium', x: -13.8, z: 16.5, r: 1.6 },
+  { key: 'aaron', name: 'liftA', x: 13.87, z: 18.95, r: 0.45 },
+  { key: 'aaron', name: 'liftB', x: 17.73, z: 21.05, r: 0.45 },
+  { key: 'aaron', name: 'gate1', x: -5.9, z: 0, r: 0.3 },
+  { key: 'aaron', name: 'gate2', x: 5.9, z: -4, r: 0.3 },
+  { key: 'aaron', name: 'gate3', x: -5.9, z: -10, r: 0.3 },
+  { key: 'aaron', name: 'gate4', x: 5.9, z: -16, r: 0.3 },
+];
+function holSpot(key, name) { return HOL_EXTRA_OUT.find(p => p.key === key && p.name === name); }
+
 /* ---- 生日（Abigail 粉色 / Aaron 蓝色雪山运动风，共用构建）---- */
 function buildBirthday(key, name, main, accent, balloonCols, bannerZh, bannerEn) {
   const g = holidayGroups[key];
@@ -3211,6 +3529,26 @@ function buildBirthday(key, name, main, accent, balloonCols, bannerZh, bannerEn)
       balloonCols[i % balloonCols.length], 1.15);
   }
   holCake(g, key, 7.6, 0, 9.2, main === '#ec4899' ? 0xffb6c9 : 0x93c5fd, accent, 1.5);
+  if (key === 'abigail') { // 独角兽（广场西，与蛋糕镜像）+ 冰雪城堡（西南草地）+ 海岛帆船（东南草地）
+    const u = holSpot(key, 'unicorn'), ic = holSpot(key, 'icecastle'), sb = holSpot(key, 'sailboat');
+    holUnicorn(g, key, u.x, 0, u.z, 1.18, -0.5);
+    holIceCastle(g, key, ic.x, 0, ic.z, 1.05, 0.45);
+    holSailboat(g, key, sb.x, 0, sb.z, 1.05, -0.7);
+  } else { // Aaron：雪山跳台（广场西）+ 领奖台奖杯（西南）+ 缆车（东南）+ 大道旗门
+    const m = holSpot(key, 'mountain'), pd = holSpot(key, 'podium');
+    holSnowMountain(g, key, m.x, 0, m.z, 1.15, -0.6); // 跳台朝南，落地区不压大道
+    const pod = new THREE.Group(); pod.position.set(pd.x, 0, pd.z); pod.rotation.y = 0.45; g.add(pod);
+    hAdd(pod, hGeo('box', 1.5, 0.85, 1.1), hMat(0x2563eb), 0, 0.43, 0); // 冠军台
+    hAdd(pod, hGeo('box', 1.1, 0.55, 1.1), hMat(0x93c5fd), -1.32, 0.28, 0);
+    hAdd(pod, hGeo('box', 1.1, 0.38, 1.1), hMat(0xffd6a8), 1.32, 0.19, 0);
+    holTrophy(pod, 0, 0.85, 0, 1.25);
+    holSnowboard(pod, -1.32, 0.55, 0, 0.8, 0, 0x22d3ee, -0.14);
+    holSnowboard(pod, 1.32, 0.38, 0, 0.8, 0, 0xff6b35, -0.14);
+    holChairlift(g, key, 15.8, 0, 20, 1.0, -0.5);
+    holGate(g, -5.9, 0, 0, 0xff4757); holGate(g, 5.9, 0, -4, 0x2563eb);
+    holGate(g, -5.9, 0, -10, 0x2563eb); holGate(g, 5.9, 0, -16, 0xff4757);
+    holParticles(g, key, 180, 0xffffff, 0.26, { x: 0, z: -8, w: 80, d: 70, h: 22 }); // 雪花
+  }
   holParticles(g, key, 200, accent, 0.22, { x: 0, z: 2, w: 70, d: 60, h: 18 }); // 彩纸屑
   for (const hx of HOL_HOUSE_X) {
     holBalloon(g, key, hx - 2.2, 3.0, -23.6, balloonCols[0], 1.2);
@@ -3228,7 +3566,7 @@ function buildBirthday(key, name, main, accent, balloonCols, bannerZh, bannerEn)
     for (let i = 0; i < 4; i++)
       holBalloon(g, key, r.cx + 9.3 + (i % 2) * 0.55, 2.6 + (i > 1 ? 0.5 : 0), -6.5 + Math.floor(i / 2) * 0.55,
         balloonCols[i % balloonCols.length], 1.0);
-    if (key === 'abigail') { // 爱心/星星墙饰 + 粉色花
+    if (key === 'abigail') { // 爱心/星星墙饰 + 粉色花 + 独角兽/冰晶/小帆船（避海报槽位与电梯/楼梯）
       for (const [hx2, hz] of [[-10.75, -1.8], [10.75, 5.8]]) { // 西墙爱心避开西墙海报顶部
         const heart = hAdd(g, hGeo('sph', 0.42), hMat(0xff5c8a, true), r.cx + hx2, 4.8, hz, 0, 0, 0, 1, 1.1, 0.45);
         holAnim(key, heart, 'twinkle');
@@ -3237,9 +3575,27 @@ function buildBirthday(key, name, main, accent, balloonCols, bannerZh, bannerEn)
       for (let i = 0; i < 6; i++)
         hAdd(g, hGeo('sph', 0.16), hMat(i % 2 ? 0xffb6c9 : 0xff8fab),
           r.cx - 8.6 + i * 0.42, 0.18, 7.3, 0, 0, 0, 1, 0.8, 1);
-    } else { // Aaron：单板/双板小装饰靠墙 + 雪山小旗
-      for (const [bx, c] of [[9.9, 0x22d3ee], [10.35, 0xff6b35]]) {
-        hAdd(g, hGeo('box', 0.1, 3.1, 0.62), hMat(c), r.cx + bx - 0.6, 1.55, r.kind === 'dojo' ? -6.3 : -5.2, 0, 0.3, 0.22); // 单板在东北角，避东海报 z=-3.2
+      holUnicorn(g, key, r.cx + 8.85, 0, -6.25, 0.58, -2.25); // 东北角小独角兽（气球束下方，避北右/东海报）
+      holIceCrystals(g, r.cx - 9.45, 0, -6.85, 0.85); // 西北角冰晶（避电梯门与北左海报）
+      holSailboat(g, key, r.cx + 9.65, 0, 6.75, 0.45, -0.9); // 东南角小帆船（避螺旋梯外缘）
+      holTropicalFlower(g, r.cx - 3.4, 3.6, 7.55, 0xff5c8a, 1.5); // 南墙热带花（窗间墙面，零海报墙）
+      holTropicalFlower(g, r.cx + 3.4, 3.6, 7.55, 0xffa502, 1.5);
+      if (r.two) {
+        holUnicorn(g, key, r.cx + 8.85, GY, -6.25, 0.5, -2.25);
+        holIceCrystals(g, r.cx - 9.45, GY, -6.85, 0.75);
+      }
+    } else { // Aaron：单板架（东北角）+ 雪山小景（西北角）+ 奖杯奖牌（东墙南段）+ 旗门 + 雪山小旗
+      holBoardRack(g, r.cx + 10.05, 0, -5.85, 0.95, -Math.PI / 2); // 四块彩板靠东墙，避东海报 z=-3.2
+      holSnowMountain(g, key, r.cx - 9.15, 0, -6.6, 0.52, 0.7); // 西北角雪山跳台小景，避电梯门/北左海报
+      holTrophy(g, r.cx + 10.25, 1.55, 5.8, 0.95); // 东墙南段奖杯（墙面高处，避东海报与楼梯）
+      hAdd(g, hGeo('box', 0.5, 0.09, 1.15), hMat(0x8a5a34), r.cx + 10.45, 1.5, 5.8); // 奖杯小层板
+      holMedals(g, r.cx + 10.62, 3.55, 5.8, -Math.PI / 2); // 奖牌串
+      holGate(g, r.cx - 3.4, 0, 6.55, 0xff4757); // 南墙旗门（门两侧，避门口动线与南窗）
+      holGate(g, r.cx + 3.4, 0, 6.55, 0x2563eb);
+      if (r.two) {
+        holBoardRack(g, r.cx + 10.05, GY, -5.85, 0.85, -Math.PI / 2);
+        holTrophy(g, r.cx + 10.25, GY + 1.55, 5.8, 0.85);
+        hAdd(g, hGeo('box', 0.5, 0.09, 1.15), hMat(0x8a5a34), r.cx + 10.45, GY + 1.5, 5.8);
       }
       holString(g, key, r.cx - 9.5, 5.0, 0.2, r.cx + 9.5, 5.0, 0.2, 12, 0.6,
         (p, k, x, y, z, i) => hAdd(p, hGeo('cone', 0.3, 0.55),
@@ -3417,6 +3773,7 @@ for (const def of HOLIDAY_DEFS) holidayGroups[def.key].visible = def.key === act
 // 广场节日中心件（±7.6,9.2）与各主题门前件
 CIRCLES.push({ x: 7.6, z: 9.2, r: 2.0, hol: 'christmas' }, { x: -7.6, z: 9.2, r: 1.35, hol: 'christmas' });
 CIRCLES.push({ x: 7.6, z: 9.2, r: 1.5, hol: 'abigail' }, { x: 7.6, z: 9.2, r: 1.5, hol: 'aaron' });
+for (const p of HOL_EXTRA_OUT) CIRCLES.push({ x: p.x, z: p.z, r: p.r, hol: p.key }); // 独角兽/冰堡/帆船/雪山/领奖台/缆车柱/旗门
 for (const k of ['abigail', 'aaron'])
   for (const ax of [-5.6, 5.6]) CIRCLES.push({ x: ax, z: 3.0, r: 0.45, hol: k }); // 气球拱脚
 CIRCLES.push({ x: 7.6, z: 9.2, r: 0.85, hol: 'easter' }, { x: -7.6, z: 9.2, r: 0.65, hol: 'easter' });
@@ -3521,6 +3878,24 @@ function updateHoliday(dt, nowMs) {
         a.obj.userData.wings[0].rotation.z = flap;
         a.obj.userData.wings[1].rotation.z = -flap;
       }
+    } else if (a.type === 'fireworks') {
+      const n = a.fw.update(dt, night);
+      for (let i = 0; i < n; i++) {
+        const p = a.fw.parts[i];
+        const fade = Math.min(1, p.life / (p.maxLife * 0.55));
+        a.pos[i * 3] = p.x; a.pos[i * 3 + 1] = p.y; a.pos[i * 3 + 2] = p.z;
+        a.col[i * 3] = p.r * fade; a.col[i * 3 + 1] = p.g * fade; a.col[i * 3 + 2] = p.b * fade;
+      }
+      a.obj.geometry.setDrawRange(0, n);
+      a.obj.geometry.attributes.position.needsUpdate = true;
+      a.obj.geometry.attributes.color.needsUpdate = true;
+      a.obj.material.opacity = 0.32 + 0.68 * night; // 白天弱化，夜晚最亮
+    } else if (a.type === 'chairlift') {
+      const chairs = a.obj.userData.chairs || [];
+      chairs.forEach((ch, i) => {
+        ch.position.x = (i === 0 ? -1.1 : 1.15) + Math.sin(t * 0.45 + i * Math.PI) * 0.85;
+        ch.rotation.z = Math.sin(t * 1.4 + i * 2) * 0.045;
+      });
     } else if (a.type === 'particles') {
       const { drops, area, pos } = a;
       for (let i = 0; i < drops.length; i++) {
