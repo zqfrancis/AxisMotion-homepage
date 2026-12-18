@@ -37,7 +37,7 @@
     display: flex; flex-direction: column; gap: 6px; align-items: flex-start;
     pointer-events: none; max-width: min(78vw, 340px);
   }
-  #weatherBadge {
+  #weatherBadge, #holidayBadge {
     background: rgba(0,0,0,.42); border: 1px solid rgba(255,255,255,.35);
     border-radius: 999px; padding: 6px 12px; font-size: 13.5px; font-weight: 700;
     text-shadow: 0 1px 4px rgba(0,0,0,.5); white-space: nowrap;
@@ -54,7 +54,7 @@
   @media (max-width: 560px) {
     #title { font-size: 18px; }
     #envPanel { top: 68px; left: 12px; }
-    #weatherBadge { font-size: 12.5px; padding: 5px 10px; }
+    #weatherBadge, #holidayBadge { font-size: 12.5px; padding: 5px 10px; }
     .envbtn { font-size: 12.5px; padding: 5px 10px; }
   }
   #cross {
@@ -187,6 +187,7 @@
 
 <div id="envPanel">
   <div id="weatherBadge">…</div>
+  <div id="holidayBadge" style="display:none"></div>
   <div id="envRow">
     <button class="envbtn" id="btnWeatherSync"></button>
     <button class="envbtn" id="btnModeAuto"></button>
@@ -2495,6 +2496,683 @@ for (const [bz, c] of [[-2, 0x22d3ee], [0.5, 0xff6b35]]) {
 buildElevator('game'); // 游戏屋电梯（2 层，螺旋梯另一侧）
 buildElevator('tool'); // 工具屋电梯（2 层，螺旋梯另一侧）
 
+/* ============ 节日主题系统（2026-12-18 Francis 定）============
+   长期规则：每年固定重要节日，节日前 10 天到节日后 10 天（含两端）整个世界
+   （室外 + 每间屋里）自动切换成该节日主题；窗口重叠时取距节日当天最近者，
+   平局取清单靠前者。清单顺序：圣诞/新年、中国春节、Abigail 生日 3.28、
+   复活节、Aaron 生日 7.18、加拿大感恩节、万圣节。
+   手动预览：URL 参数 ?holiday=christmas|springfestival|abigail|easter|aaron|
+   thanksgiving|halloween|none（只影响本次打开，默认仍按日期自动）。
+   装饰按主题成组开关（Group.visible），非当前主题零渲染开销；
+   装饰不挡海报/窗户/楼梯/电梯/门口，不新增碰撞。 */
+/*HOLIDAY-ENGINE-START*/
+const HOLIDAY_DEFS = [
+  { key: 'christmas', zh: '🎄 圣诞 / 新年', en: '🎄 Christmas & New Year' },
+  { key: 'springfestival', zh: '🧧 中国春节', en: '🧧 Spring Festival' },
+  { key: 'abigail', zh: '🎂 Abigail 生日', en: "🎂 Abigail's Birthday" },
+  { key: 'easter', zh: '🐰 复活节', en: '🐰 Easter' },
+  { key: 'aaron', zh: '🎂 Aaron 生日', en: "🎂 Aaron's Birthday" },
+  { key: 'thanksgiving', zh: '🍁 加拿大感恩节', en: '🍁 Thanksgiving' },
+  { key: 'halloween', zh: '🎃 万圣节', en: '🎃 Halloween' },
+];
+// 春节（农历正月初一）公历日期表 2026–2045，口径：中国农历（UTC+8 定朔）
+const CNY_TABLE = { 2026: [2, 17], 2027: [2, 6], 2028: [1, 26], 2029: [2, 13], 2030: [2, 3],
+  2031: [1, 23], 2032: [2, 11], 2033: [1, 31], 2034: [2, 19], 2035: [2, 8], 2036: [1, 28],
+  2037: [2, 15], 2038: [2, 4], 2039: [1, 24], 2040: [2, 12], 2041: [2, 1], 2042: [1, 22],
+  2043: [2, 10], 2044: [1, 30], 2045: [2, 17] };
+function easterSunday(y) { // Anonymous Gregorian computus（西方复活节周日）
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100;
+  const d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4), k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return [month, day];
+}
+function thanksgivingCA(y) { // 加拿大感恩节：10 月第二个周一
+  const dow = new Date(y, 9, 1).getDay(); // 0=周日
+  return [10, 1 + ((8 - dow) % 7) + 7];
+}
+function holidayDate(key, y) { // 返回 [月, 日]
+  switch (key) {
+    case 'christmas': return [12, 25]; // 以圣诞为锚，窗口 12/15–1/4 连续覆盖新年
+    case 'springfestival': return CNY_TABLE[y] || [2, 4]; // 表外年份兜底约数
+    case 'abigail': return [3, 28];
+    case 'easter': return easterSunday(y);
+    case 'aaron': return [7, 18];
+    case 'thanksgiving': return thanksgivingCA(y);
+    case 'halloween': return [10, 31];
+  }
+  return null;
+}
+function holidayForDate(date) {
+  // 按本地日期判断；窗口 = 节日前 10 天至节日后 10 天（含两端）
+  const base = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  let best = null, bestDist = 1e9;
+  for (const def of HOLIDAY_DEFS) {
+    for (const y of [base.getFullYear() - 1, base.getFullYear(), base.getFullYear() + 1]) {
+      const [m, d] = holidayDate(def.key, y);
+      const hd = new Date(y, m - 1, d);
+      const dist = Math.round((base - hd) / 86400000);
+      if (Math.abs(dist) <= 10 && Math.abs(dist) < bestDist) {
+        bestDist = Math.abs(dist); best = def.key;
+      }
+    }
+  }
+  return best; // 无节日返回 null；平局保留清单靠前者（严格小于才替换）
+}
+/*HOLIDAY-ENGINE-END*/
+const holidayParam = new URLSearchParams(location.search).get('holiday');
+const HOLIDAY_KEYS = HOLIDAY_DEFS.map(d => d.key);
+const activeHoliday = holidayParam === 'none' ? null
+  : HOLIDAY_KEYS.includes(holidayParam) ? holidayParam
+  : holidayForDate(new Date());
+globalThis.AxisHoliday = { holidayForDate, holidayDate, activeHoliday };
+
+/* ---- 节日装饰构建工具（共享几何/材质，克制面数）---- */
+const holGeoCache = {};
+function hGeo(kind, a, b, c) {
+  const k = kind + ':' + a + ':' + b + ':' + c;
+  if (!holGeoCache[k]) {
+    holGeoCache[k] = kind === 'box' ? new THREE.BoxGeometry(a, b, c)
+      : kind === 'sph' ? new THREE.SphereGeometry(a, 10, 8)
+      : kind === 'cyl' ? new THREE.CylinderGeometry(a, b, c, 10)
+      : kind === 'cone' ? new THREE.ConeGeometry(a, b, 10)
+      : new THREE.TorusGeometry(a, b, 8, 18);
+  }
+  return holGeoCache[k];
+}
+const holMatCache = {};
+function hMat(color, basic) {
+  const k = color + (basic ? 'b' : '');
+  if (!holMatCache[k]) holMatCache[k] = basic
+    ? new THREE.MeshBasicMaterial({ color })
+    : new THREE.MeshLambertMaterial({ color });
+  return holMatCache[k];
+}
+function hAdd(parent, geo, material, x, y, z, rx, ry, rz, sx, sy, sz) {
+  const m = new THREE.Mesh(geo, material);
+  m.position.set(x, y, z);
+  if (rx) m.rotation.x = rx; if (ry) m.rotation.y = ry; if (rz) m.rotation.z = rz;
+  if (sx !== undefined) m.scale.set(sx, sy === undefined ? sx : sy, sz === undefined ? sx : sz);
+  parent.add(m); return m;
+}
+const HOL_LIGHT_COLS = [0xff4757, 0xffd32a, 0x2ed573, 0x4da3ff, 0xff9ff3, 0xffa502];
+const holidayAnims = []; // {key, obj, type, phase, base}
+function holAnim(key, obj, type) {
+  holidayAnims.push({ key, obj, type, phase: Math.random() * 7, baseY: obj.position.y, baseX: obj.position.x, baseScale: obj.scale.clone() });
+}
+// 一串垂挂小件（彩灯/灯笼/气球/彩旗/鞭炮）：两点间抛物线下垂
+function holString(parent, key, x0, y0, z0, x1, y1, z1, n, sag, make) {
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t;
+    const y = y0 + (y1 - y0) * t - Math.sin(t * Math.PI) * sag;
+    make(parent, key, x, y, z, i, t);
+  }
+}
+function holBulb(parent, key, x, y, z, i) {
+  const c = HOL_LIGHT_COLS[i % HOL_LIGHT_COLS.length];
+  const b = hAdd(parent, hGeo('sph', 0.09), hMat(c, true), x, y, z);
+  holAnim(key, b, 'twinkle');
+}
+function holBanner(parent, x, y, z, ry, w, h, bg, fg, textZh, textEn, sub) {
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 256;
+  const draw = () => {
+    const g = cv.getContext('2d');
+    g.fillStyle = bg; g.fillRect(0, 0, 1024, 256);
+    g.strokeStyle = fg; g.lineWidth = 12; g.strokeRect(14, 14, 996, 228);
+    g.fillStyle = fg; g.textAlign = 'center';
+    g.font = 'bold 104px sans-serif';
+    g.fillText(lang === 'zh' ? textZh : textEn, 512, sub ? 128 : 158);
+    if (sub) { g.font = 'bold 54px sans-serif'; g.fillText(sub, 512, 208); }
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return tex;
+  };
+  const m = new THREE.MeshBasicMaterial({ map: draw(), side: THREE.DoubleSide });
+  signMats.push({ mat: m, redraw: draw });
+  const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
+  p.position.set(x, y, z); p.rotation.y = ry; parent.add(p); return p;
+}
+// 大圣诞树：分层树冠 + 彩灯串 + 星星顶 + 礼物盒（s=缩放，室内约 1，广场 1.8）
+function holXmasTree(parent, key, x, y, z, s) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s); parent.add(g);
+  hAdd(g, hGeo('cyl', 0.22, 0.3, 0.8), hMat(0x6b4a2f), 0, 0.4, 0);
+  hAdd(g, hGeo('cyl', 0.85, 0.95, 0.35), hMat(0xa31616), 0, 0.18, 0); // 红色树裙底座
+  const layers = [[1.55, 1.9, 1.55], [1.2, 1.65, 2.6], [0.85, 1.4, 3.55], [0.5, 1.1, 4.4]];
+  layers.forEach(([r, h, cy], li) => {
+    hAdd(g, hGeo('cone', r, h), new THREE.MeshLambertMaterial({
+      color: new THREE.Color(0x1e6b34).offsetHSL(0, 0, li * 0.03), flatShading: true }), 0, cy, 0);
+    const n = 12 - li * 2; // 每层一圈彩灯+彩球
+    for (let i = 0; i < n; i++) {
+      const a = i / n * Math.PI * 2 + li * 0.5;
+      const rr = r * 0.92, yy = cy - h * 0.32;
+      holBulb(g, key, Math.cos(a) * rr, yy, Math.sin(a) * rr, i + li * 3);
+      if (i % 2 === 0) hAdd(g, hGeo('sph', 0.13), hMat(HOL_LIGHT_COLS[(i + li) % 6]),
+        Math.cos(a + 0.26) * rr, yy - 0.28, Math.sin(a + 0.26) * rr);
+    }
+  });
+  // 星星顶（双四棱锥 + 光晕）
+  const star = hAdd(g, hGeo('cone', 0.34, 0.62), hMat(0xffd32a, true), 0, 5.25, 0);
+  hAdd(g, hGeo('cone', 0.34, 0.62), hMat(0xffd32a, true), 0, 4.95, 0, Math.PI);
+  holAnim(key, star, 'spin');
+  addGlow(g, 0, 5.1, 0, 2.6);
+  // 礼物盒
+  [[-1.15, 0.75, 0xff4757], [1.05, 0.95, 0x4da3ff], [0.25, 1.35, 0xffd32a], [-0.85, -0.95, 0x2ed573]]
+    .forEach(([gx, gz, c]) => {
+      hAdd(g, hGeo('box', 0.55, 0.42, 0.55), hMat(c), gx, 0.21, gz, 0, gx);
+      hAdd(g, hGeo('box', 0.58, 0.1, 0.16), hMat(0xffffff), gx, 0.44, gz, 0, gx);
+      hAdd(g, hGeo('box', 0.16, 0.1, 0.58), hMat(0xffffff), gx, 0.44, gz, 0, gx);
+    });
+  return g;
+}
+function holLantern(parent, key, x, y, z, s) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s || 1); parent.add(g);
+  hAdd(g, hGeo('cyl', 0.02, 0.02, 0.5), hMat(0x8a6a42), 0, 0.45, 0); // 挂绳
+  const body = hAdd(g, hGeo('sph', 0.42), new THREE.MeshBasicMaterial({ color: 0xe0342b }), 0, 0, 0, 0, 0, 0, 1, 0.82, 1);
+  hAdd(g, hGeo('cyl', 0.2, 0.2, 0.1), hMat(0xc9a227, true), 0, 0.36, 0);
+  hAdd(g, hGeo('cyl', 0.2, 0.2, 0.1), hMat(0xc9a227, true), 0, -0.36, 0);
+  hAdd(g, hGeo('cyl', 0.03, 0.09, 0.45), hMat(0xffd32a, true), 0, -0.62, 0); // 流苏
+  addGlow(g, 0, 0, 0, 2.0);
+  holAnim(key, g, 'sway');
+  return g;
+}
+function holBalloon(parent, key, x, y, z, color, s) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s || 1); parent.add(g);
+  hAdd(g, hGeo('sph', 0.34), new THREE.MeshLambertMaterial({ color }), 0, 0, 0, 0, 0, 0, 1, 1.18, 1);
+  hAdd(g, hGeo('cone', 0.07, 0.12), hMat(color), 0, -0.44, 0, Math.PI);
+  hAdd(g, hGeo('cyl', 0.012, 0.012, 0.9), hMat(0xdddddd), 0, -0.95, 0);
+  holAnim(key, g, 'bob');
+  return g;
+}
+function holCake(parent, x, y, z, c1, c2, s) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s || 1); parent.add(g);
+  // 小圆桌
+  hAdd(g, hGeo('cyl', 0.95, 0.95, 0.1), hMat(0xffffff), 0, 0.78, 0);
+  hAdd(g, hGeo('cyl', 0.09, 0.13, 0.78), hMat(0xc9a227), 0, 0.39, 0);
+  // 三层蛋糕 + 糖霜边 + 蜡烛火苗
+  [[0.72, 0.42, 1.04, c1], [0.54, 0.38, 1.44, 0xffffff], [0.37, 0.34, 1.8, c2]].forEach(([r, h, cy, c]) => {
+    hAdd(g, hGeo('cyl', r, r, h), hMat(c), 0, cy, 0);
+    hAdd(g, hGeo('tor', r, 0.07), hMat(0xffffff), 0, cy + h / 2, 0, Math.PI / 2);
+  });
+  for (let i = 0; i < 5; i++) {
+    const a = i / 5 * Math.PI * 2;
+    const cx2 = Math.cos(a) * 0.22, cz2 = Math.sin(a) * 0.22;
+    hAdd(g, hGeo('cyl', 0.035, 0.035, 0.34), hMat(HOL_LIGHT_COLS[i]), cx2, 2.14, cz2);
+    const flame = hAdd(g, hGeo('sph', 0.055), hMat(0xffb020, true), cx2, 2.38, cz2, 0, 0, 0, 1, 1.6, 1);
+    holAnim('__cake', flame, 'twinkle');
+  }
+  addGlow(g, 0, 2.35, 0, 1.6);
+  return g;
+}
+function holPumpkin(parent, key, x, y, z, s, jack) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s || 1); parent.add(g);
+  hAdd(g, hGeo('sph', 0.55), new THREE.MeshLambertMaterial({ color: 0xe67e22, flatShading: true }),
+    0, 0.42, 0, 0, 0, 0, 1, 0.82, 1);
+  hAdd(g, hGeo('cyl', 0.07, 0.1, 0.3), hMat(0x2e7d32), 0, 0.92, 0, 0, 0, 0.25);
+  if (jack) { // 发光脸：三角眼 + 锯齿嘴（朝 +Z）
+    const fm = hMat(0xffd32a, true);
+    hAdd(g, hGeo('cone', 0.13, 0.2), fm, -0.2, 0.55, 0.48, 0, 0, 0, 1, 1, 0.4);
+    hAdd(g, hGeo('cone', 0.13, 0.2), fm, 0.2, 0.55, 0.48, 0, 0, 0, 1, 1, 0.4);
+    hAdd(g, hGeo('box', 0.52, 0.13, 0.06), fm, 0, 0.28, 0.5, 0, 0, 0.08);
+    addGlow(g, 0, 0.45, 0.3, 1.9);
+  }
+  return g;
+}
+function holEgg(parent, x, y, z, color, s) {
+  const e = hAdd(parent, hGeo('sph', 0.3), hMat(color), x, y + 0.36 * (s || 1), z, 0, x * 3, 0.15, s || 1, (s || 1) * 1.3, s || 1);
+  hAdd(parent, hGeo('tor', 0.29 * (s || 1), 0.045 * (s || 1)), hMat(0xffffff), x, y + 0.36 * (s || 1), z, Math.PI / 2);
+  return e;
+}
+function holBunny(parent, x, y, z, s) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s || 1); parent.add(g);
+  const white = hMat(0xf7f3ee), pink = hMat(0xffb6c9);
+  hAdd(g, hGeo('sph', 0.42), white, 0, 0.42, 0, 0, 0, 0, 1, 0.95, 1.1); // 身
+  hAdd(g, hGeo('sph', 0.3), white, 0, 0.95, 0.18); // 头
+  for (const ex of [-0.14, 0.14]) {
+    hAdd(g, hGeo('sph', 0.11), white, ex, 1.5, 0.12, -0.12, 0, ex * 1.2, 1, 2.6, 0.55); // 长耳
+    hAdd(g, hGeo('sph', 0.06), pink, ex, 1.5, 0.19, -0.12, 0, ex * 1.2, 1, 2.4, 0.4);
+    hAdd(g, hGeo('sph', 0.045), hMat(0x222222, true), ex * 0.8, 1.02, 0.45); // 眼
+  }
+  hAdd(g, hGeo('sph', 0.06), pink, 0, 0.9, 0.47); // 鼻
+  hAdd(g, hGeo('sph', 0.16), white, 0, 0.45, -0.45); // 尾巴球
+  return g;
+}
+function holGhost(parent, key, x, y, z, s) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s || 1); parent.add(g);
+  const gm = new THREE.MeshLambertMaterial({ color: 0xf4f6ff, transparent: true, opacity: 0.92 });
+  hAdd(g, hGeo('sph', 0.45), gm, 0, 0.75, 0, 0, 0, 0, 1, 1.15, 1);
+  hAdd(g, hGeo('cyl', 0.45, 0.52, 0.75), gm, 0, 0.28, 0);
+  for (const ex of [-0.16, 0.16]) hAdd(g, hGeo('sph', 0.07), hMat(0x1a1a2e, true), ex, 0.85, 0.4);
+  hAdd(g, hGeo('sph', 0.09), hMat(0x1a1a2e, true), 0, 0.62, 0.43, 0, 0, 0, 1, 1.3, 0.5);
+  holAnim(key, g, 'float');
+  return g;
+}
+function holBat(parent, key, x, y, z, s) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s || 1); parent.add(g);
+  const bm = hMat(0x2a2440);
+  hAdd(g, hGeo('sph', 0.22), bm, 0, 0, 0, 0, 0, 0, 1, 0.9, 1.2);
+  hAdd(g, hGeo('cone', 0.08, 0.22), bm, -0.1, 0.24, 0.1);
+  hAdd(g, hGeo('cone', 0.08, 0.22), bm, 0.1, 0.24, 0.1);
+  for (const ex of [-0.08, 0.08]) hAdd(g, hGeo('sph', 0.04), hMat(0xff4757, true), ex, 0.05, 0.24);
+  const wings = [];
+  for (const side of [-1, 1]) {
+    const w = new THREE.Group(); w.position.set(side * 0.18, 0.08, 0); g.add(w);
+    hAdd(w, hGeo('box', 0.85, 0.04, 0.42), bm, side * 0.42, 0, -0.05, 0, side * 0.25);
+    hAdd(w, hGeo('box', 0.6, 0.04, 0.34), bm, side * 0.95, 0, -0.22, 0, side * 0.55);
+    wings.push(w);
+  }
+  g.userData.wings = wings;
+  holAnim(key, g, 'bat');
+  return g;
+}
+let _holDotTex = null;
+function holDotTex() { // 柔边圆点纹理（粒子用，不依赖天气系统雪纹理的定义顺序）
+  if (_holDotTex) return _holDotTex;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 32;
+  const g = cv.getContext('2d');
+  const grad = g.createRadialGradient(16, 16, 2, 16, 16, 15);
+  grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 32, 32);
+  _holDotTex = new THREE.CanvasTexture(cv); return _holDotTex;
+}
+// 粒子（雪花/枫叶/彩纸/萤光）：Points，克制数量，只在当前主题更新
+function holParticles(parent, key, n, color, size, area) {
+  const pos = new Float32Array(n * 3), drops = [];
+  for (let i = 0; i < n; i++) {
+    drops.push({ x: area.x + (Math.random() - 0.5) * area.w, y: Math.random() * area.h,
+      z: area.z + (Math.random() - 0.5) * area.d, v: 0.7 + Math.random() * 1.1, ph: Math.random() * 7 });
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({
+    color, size, map: holDotTex(), transparent: true, opacity: 0.9, depthWrite: false }));
+  pts.frustumCulled = false; parent.add(pts);
+  holidayAnims.push({ key, obj: pts, type: 'particles', drops, area, pos });
+  return pts;
+}
+const HOL_ROOMS = [
+  { kind: 'game', cx: 500, two: true }, { kind: 'dojo', cx: 560, two: false },
+  { kind: 'piano', cx: 620, two: false }, { kind: 'tool', cx: 680, two: true },
+];
+const HOL_HOUSE_X = [-20, 0, 20, 40]; // 室外四间房子 x（z=-28，门朝 +Z）
+const HOL_LAMPS = [[5.2, 8], [-5.2, 0], [5.2, -8], [-5.2, -16], [5.2, -24]];
+const holidayGroups = {};
+for (const def of HOLIDAY_DEFS) {
+  const g = new THREE.Group(); g.visible = false; scene.add(g);
+  holidayGroups[def.key] = g;
+}
+// 室内通用挂点：一楼天花垂串（避海报上方 y≈5.3）+ 二楼同款；横幅吊挂房间中部
+function holRoomStrings(g, key, cx, two, make, n) {
+  holString(g, key, cx - 9.5, 5.35, -4.5, cx + 9.5, 5.35, -4.5, n || 14, 0.55, make);
+  holString(g, key, cx - 9.5, 5.35, 6.9, cx + 9.5, 5.35, 6.9, n || 14, 0.55, make); // 南串贴南墙，避螺旋梯上段
+  if (two) {
+    holString(g, key, cx - 9.5, GY + 5.3, -4.5, cx + 9.5, GY + 5.3, -4.5, n || 14, 0.55, make);
+    holString(g, key, cx - 9.5, GY + 5.3, 6.9, cx + 9.5, GY + 5.3, 6.9, n || 14, 0.55, make);
+  }
+}
+function holOutdoorStrings(g, key, make, n) {
+  // 主路两侧路灯之间拉串 + 广场上空十字串
+  for (let i = 0; i < HOL_LAMPS.length - 1; i++) {
+    const [x0, z0] = HOL_LAMPS[i], [x1, z1] = HOL_LAMPS[i + 1];
+    holString(g, key, x0, 3.55, z0, x1, 3.55, z1, n || 10, 0.7, make);
+  }
+  holString(g, key, -9, 5.2, 4, 9, 5.2, 16, 12, 0.9, make);
+  holString(g, key, 9, 5.2, 4, -9, 5.2, 16, 12, 0.9, make);
+}
+
+/* ---- 圣诞 / 新年 ---- */
+{
+  const g = holidayGroups.christmas, key = 'christmas';
+  holXmasTree(g, key, 8.2, 0, 10, 1.85); // 广场大圣诞树（东侧，避出生点）
+  holXmasTree(g, key, -8.2, 0, 10, 1.25);
+  for (const hx of HOL_HOUSE_X) {
+    const two = hx === -20 || hx === 40;
+    // 门上花环 + 屋顶积雪 + 门前小树 + 立面彩灯串
+    const wreath = hAdd(g, hGeo('tor', 0.55, 0.17),
+      new THREE.MeshLambertMaterial({ color: 0x1e6b34, flatShading: true }), hx, 2.1, -24.18);
+    for (let i = 0; i < 8; i++) {
+      const a = i / 8 * Math.PI * 2;
+      holBulb(g, key, hx + Math.cos(a) * 0.55, 2.1 + Math.sin(a) * 0.55, -24.05, i);
+    }
+    hAdd(g, hGeo('cone', 3.45, 1.65), new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }),
+      hx, (two ? 8.4 : 4.5) + 2.78, -28, 0, Math.PI / 4); // 屋顶积雪帽（贴合屋顶锥面）
+    holString(g, key, hx - 4.8, two ? 4.85 : 4.35, -24.3, hx + 4.8, two ? 4.85 : 4.35, -24.3, 16, 0.5,
+      (p, k, x, y, z, i) => holBulb(p, k, x, y, z, i));
+    holXmasTree(g, key, hx + 4.3, 0, -22.8, 0.62);
+  }
+  for (const [lx, lz] of HOL_LAMPS) { // 路灯花环
+    hAdd(g, hGeo('tor', 0.34, 0.11), hMat(0x1e6b34), lx, 2.55, lz);
+    holBulb(g, key, lx, 2.9, lz + 0.1, 1); holBulb(g, key, lx, 2.2, lz + 0.1, 3);
+  }
+  holOutdoorStrings(g, key, (p, k, x, y, z, i) => holBulb(p, k, x, y, z, i));
+  holBanner(g, 0, 6.4, 10, 0, 9, 1.7, '#a31616', '#ffd32a', '圣诞快乐 · 新年快乐', 'Merry Christmas · Happy New Year');
+  holParticles(g, key, 260, 0xffffff, 0.3, { x: 0, z: -8, w: 90, d: 80, h: 26 }); // 节日雪花（与天气雪叠加）
+  // 每屋大圣诞树（东北角）+ 墙上花环彩灯 + 二楼小树
+  for (const r of HOL_ROOMS) {
+    holXmasTree(g, key, r.cx + 9.4, 0, -5.9, 0.88);
+    if (r.two) holXmasTree(g, key, r.cx + 9.5, GY, -6.1, 0.6);
+    holRoomStrings(g, key, r.cx, r.two, (p, k, x, y, z, i) => holBulb(p, k, x, y, z, i));
+    for (const [wx, wz, ry] of [[r.cx - 10.75, 0.5, Math.PI / 2], [r.cx + 10.75, 5.8, -Math.PI / 2]]) {
+      hAdd(g, hGeo('tor', 0.5, 0.15), hMat(0x1e6b34), wx, 4.9, wz, 0, ry);
+      holBulb(g, key, wx + (ry > 0 ? 0.15 : -0.15), 5.4, wz, 0);
+    }
+    holBanner(g, r.cx, 4.55, 0.2, 0, 7.5, 1.35, '#14532d', '#ffd32a', '圣诞快乐', 'Merry Christmas', '🎄 AxisMotion 🎄');
+  }
+}
+
+/* ---- 中国春节 ---- */
+{
+  const g = holidayGroups.springfestival, key = 'springfestival';
+  const lanternStr = (p, k, x, y, z, i) => { if (i % 2 === 0) holLantern(p, k, x, y - 0.55, z, 0.85); };
+  holOutdoorStrings(g, key, lanternStr, 12);
+  holBanner(g, 0, 6.4, 10, 0, 9, 1.9, '#b91c1c', '#ffd32a', '新春快乐 · 万事如意', 'Happy Spring Festival', '🧧 恭喜发财 🧧');
+  for (const hx of HOL_HOUSE_X) {
+    const two = hx === -20 || hx === 40;
+    // 门两侧红灯笼 + 春联（避门洞）+ 横批
+    holLantern(g, key, hx - 1.7, 3.1, -24.1, 1.15);
+    holLantern(g, key, hx + 1.7, 3.1, -24.1, 1.15);
+    for (const [sx, txt] of [[-1.25, '春'], [1.25, '福']]) {
+      holBanner(g, hx + sx, 1.75, -24.32, 0, 0.62, 2.3, '#b91c1c', '#ffd32a', txt, txt);
+    }
+    holBanner(g, hx, 3.35, -24.32, 0, 2.6, 0.62, '#b91c1c', '#ffd32a', '迎春纳福', 'Spring');
+    holString(g, key, hx - 4.8, two ? 4.85 : 4.35, -24.3, hx + 4.8, two ? 4.85 : 4.35, -24.3, 12, 0.5, lanternStr);
+    // 门前梅花枝 + 金元宝
+    const branch = hAdd(g, hGeo('cyl', 0.05, 0.09, 2.6), hMat(0x4a2c1a), hx - 4.2, 1.1, -23.2, 0, 0, 0.35);
+    for (let i = 0; i < 9; i++)
+      hAdd(g, hGeo('sph', 0.13), hMat(i % 2 ? 0xff8fab : 0xe0342b),
+        hx - 4.2 - Math.sin(0.35) * (i * 0.28 - 0.4) + (i % 3 - 1) * 0.22, 0.5 + i * 0.27, -23.2 + (i % 2) * 0.2);
+    for (const gx of [-3.4, 3.4]) { // 元宝：金色扁球+小球
+      hAdd(g, hGeo('sph', 0.42), hMat(0xffc93c, true), hx + gx, 0.22, -23.4, 0, 0, 0, 1.25, 0.55, 0.9);
+      hAdd(g, hGeo('sph', 0.2), hMat(0xffd76a, true), hx + gx, 0.45, -23.4);
+    }
+  }
+  for (const r of HOL_ROOMS) {
+    holRoomStrings(g, key, r.cx, r.two, lanternStr, 16);
+    holBanner(g, r.cx, 4.55, 0.2, 0, 7.5, 1.5, '#b91c1c', '#ffd32a', '新春快乐', 'Happy Spring Festival', '🧧 福 🧧');
+    // 墙面福字 + 鞭炮串（东北角垂挂）+ 梅花瓶
+    holBanner(g, r.cx + 10.78, 4.6, 5.8, -Math.PI / 2, 1.5, 1.5, '#b91c1c', '#ffd32a', '福', '福');
+    for (let i = 0; i < 10; i++) {
+      hAdd(g, hGeo('cyl', 0.11, 0.11, 0.3), hMat(0xd92b2b), r.cx + 9.6, 4.6 - i * 0.34, -6.6, 0, 0, (i % 2 ? 0.5 : -0.5));
+      hAdd(g, hGeo('cyl', 0.11, 0.11, 0.3), hMat(0xb91c1c), r.cx + 9.25, 4.45 - i * 0.34, -6.6, 0, 0, (i % 2 ? -0.5 : 0.5));
+    }
+    hAdd(g, hGeo('cyl', 0.16, 0.3, 0.9), hMat(0x1f4d6b), r.cx - 9.5, 0.45, 6.7); // 青花瓶
+    hAdd(g, hGeo('cyl', 0.04, 0.07, 2.0), hMat(0x4a2c1a), r.cx - 9.5, 1.7, 6.7, 0, 0, 0.22);
+    for (let i = 0; i < 8; i++)
+      hAdd(g, hGeo('sph', 0.12), hMat(i % 2 ? 0xff8fab : 0xe0342b),
+        r.cx - 9.5 - (i * 0.16) + (i % 3 - 1) * 0.2, 1.1 + i * 0.22, 6.7 + (i % 2) * 0.18);
+    if (r.two) holLantern(g, key, r.cx + 9.3, GY + 3.6, -6.4, 1.1);
+  }
+}
+
+/* ---- 生日（Abigail 粉色 / Aaron 蓝色雪山运动风，共用构建）---- */
+function buildBirthday(key, name, main, accent, balloonCols, bannerZh, bannerEn) {
+  const g = holidayGroups[key];
+  const balloonStr = (p, k, x, y, z, i) => {
+    if (i % 2 === 0) holBalloon(p, k, x, y - 0.5, z, balloonCols[i % balloonCols.length], 0.95);
+  };
+  holOutdoorStrings(g, key, balloonStr, 12);
+  holBanner(g, 0, 6.4, 10, 0, 9.5, 1.9, main, '#ffffff', bannerZh, bannerEn, '🎂 ' + name + ' 🎂');
+  // 广场气球拱 + 大蛋糕
+  for (let i = 0; i <= 10; i++) {
+    const a = i / 10 * Math.PI;
+    holBalloon(g, key, Math.cos(a) * 4.6, 0.8 + Math.sin(a) * 4.2, 16.5,
+      balloonCols[i % balloonCols.length], 1.15);
+  }
+  holCake(g, 8.2, 0, 10, main === '#ec4899' ? 0xffb6c9 : 0x93c5fd, accent, 1.5);
+  holParticles(g, key, 200, accent, 0.22, { x: 0, z: 2, w: 70, d: 60, h: 18 }); // 彩纸屑
+  for (const hx of HOL_HOUSE_X) {
+    holBalloon(g, key, hx - 2.2, 3.0, -23.6, balloonCols[0], 1.2);
+    holBalloon(g, key, hx + 2.2, 3.0, -23.6, balloonCols[1], 1.2);
+    holBanner(g, hx, 4.1, -24.35, 0, 5.6, 1.15, main, '#ffffff',
+      '生日快乐 ' + name, 'Happy Birthday ' + name);
+  }
+  const cakeSpot = { game: [-6, 6.2], dojo: [-6, 6.2], piano: [6.5, 6.2], tool: [-6, 6.2] };
+  for (const r of HOL_ROOMS) {
+    holRoomStrings(g, key, r.cx, r.two, balloonStr, 16);
+    holBanner(g, r.cx, 4.55, 0.2, 0, 8.2, 1.6, main, '#ffffff', bannerZh, bannerEn, '🎂 ' + name + ' 🎂');
+    const [sx, sz] = cakeSpot[r.kind];
+    holCake(g, r.cx + sx, 0, sz, main === '#ec4899' ? 0xffb6c9 : 0x93c5fd, accent, 1.05);
+    // 角落气球束
+    for (let i = 0; i < 4; i++)
+      holBalloon(g, key, r.cx + 9.3 + (i % 2) * 0.55, 2.6 + (i > 1 ? 0.5 : 0), -6.5 + Math.floor(i / 2) * 0.55,
+        balloonCols[i % balloonCols.length], 1.0);
+    if (key === 'abigail') { // 爱心/星星墙饰 + 粉色花
+      for (const [hx2, hz] of [[-10.75, 0.5], [10.75, 5.8]]) {
+        const heart = hAdd(g, hGeo('sph', 0.42), hMat(0xff5c8a, true), r.cx + hx2, 4.8, hz, 0, 0, 0, 1, 1.1, 0.45);
+        holAnim(key, heart, 'twinkle');
+        hAdd(g, hGeo('cone', 0.34, 0.55), hMat(0xff5c8a, true), r.cx + hx2, 4.32, hz, Math.PI, 0, 0, 1, 1, 0.45);
+      }
+      for (let i = 0; i < 6; i++)
+        hAdd(g, hGeo('sph', 0.16), hMat(i % 2 ? 0xffb6c9 : 0xff8fab),
+          r.cx - 8.6 + i * 0.42, 0.18, 7.3, 0, 0, 0, 1, 0.8, 1);
+    } else { // Aaron：单板/双板小装饰靠墙 + 雪山小旗
+      for (const [bx, c] of [[9.9, 0x22d3ee], [10.35, 0xff6b35]]) {
+        hAdd(g, hGeo('box', 0.1, 3.1, 0.62), hMat(c), r.cx + bx - 0.6, 1.55, -5.2, 0, 0.3, 0.22);
+      }
+      holString(g, key, r.cx - 9.5, 5.0, 0.2, r.cx + 9.5, 5.0, 0.2, 12, 0.6,
+        (p, k, x, y, z, i) => hAdd(p, hGeo('cone', 0.3, 0.55),
+          hMat([0x2563eb, 0xffffff, 0xff6b35][i % 3]), x, y - 0.3, z, Math.PI));
+    }
+    if (r.two) holCake(g, r.cx - 6, GY, 6.2, main === '#ec4899' ? 0xffb6c9 : 0x93c5fd, accent, 0.8);
+  }
+}
+buildBirthday('abigail', 'Abigail', '#ec4899', 0xffd32a,
+  [0xff8fab, 0xffb6c9, 0xc79bff, 0xffd32a, 0xffffff], '生日快乐 Abigail', 'Happy Birthday Abigail');
+buildBirthday('aaron', 'Aaron', '#2563eb', 0xff6b35,
+  [0x4da3ff, 0x22d3ee, 0xffffff, 0xff6b35, 0xffd32a], '生日快乐 Aaron', 'Happy Birthday Aaron');
+
+/* ---- 复活节 ---- */
+{
+  const g = holidayGroups.easter, key = 'easter';
+  const eggCols = [0xffb6c9, 0xa7e8bd, 0xffe29a, 0xb8d8ff, 0xdcc6ff];
+  const eggStr = (p, k, x, y, z, i) => { if (i % 2 === 0) holEgg(p, x, y - 0.75, z, eggCols[i % 5], 0.8); };
+  holOutdoorStrings(g, key, eggStr, 12);
+  holBanner(g, 0, 6.4, 10, 0, 9, 1.8, '#7fb069', '#ffffff', '复活节快乐', 'Happy Easter', '🐰 🥚 🌷');
+  holBunny(g, 8.2, 0, 10, 1.7);
+  holBunny(g, -8.2, 0, 10, 1.25);
+  // 草地藏彩蛋 + 胡萝卜 + 春花
+  const eggSpots = [[-6, 2], [6, 4], [-12, -6], [12, -10], [-4, -18], [5, -20], [-16, 14], [16, 15], [0, -12], [-9, -14]];
+  eggSpots.forEach(([ex, ez], i) => holEgg(g, ex, 0, ez, eggCols[i % 5], 1.15));
+  for (const hx of HOL_HOUSE_X) {
+    holEgg(g, hx - 3.6, 0, -23.2, eggCols[hx % 5 < 0 ? 1 : hx % 5], 1.3);
+    holEgg(g, hx + 3.6, 0, -23.2, eggCols[(hx + 2) % 5 < 0 ? 2 : (hx + 2) % 5], 1.3);
+    holBanner(g, hx, 4.1, -24.35, 0, 5.2, 1.1, '#a7c957', '#ffffff', '复活节快乐', 'Happy Easter');
+    for (let i = 0; i < 5; i++) { // 门前春花
+      hAdd(g, hGeo('cyl', 0.03, 0.03, 0.55), hMat(0x2e7d32), hx - 2.6 + i * 1.3, 0.28, -23.9);
+      hAdd(g, hGeo('sph', 0.17), hMat([0xff8fab, 0xffd32a, 0xc79bff, 0xff6b6b, 0xffffff][i]),
+        hx - 2.6 + i * 1.3, 0.65, -23.9, 0, 0, 0, 1, 0.75, 1);
+    }
+  }
+  for (const r of HOL_ROOMS) {
+    holRoomStrings(g, key, r.cx, r.two, eggStr, 16);
+    holBanner(g, r.cx, 4.55, 0.2, 0, 7.5, 1.45, '#7fb069', '#ffffff', '复活节快乐', 'Happy Easter', '🐰 🥚 🌷');
+    holBunny(g, r.cx + 9.2, 0, -6.3, 1.05);
+    if (r.two) holBunny(g, r.cx + 9.4, GY, -6.5, 0.8);
+    // 屋里藏彩蛋（角落）+ 胡萝卜
+    [[-9.6, -6.9], [9.8, 6.9], [-9.8, 6.9], [6.2, -7.1]].forEach(([ex, ez], i) =>
+      holEgg(g, r.cx + ex, 0, ez, eggCols[i % 5], 0.95));
+    for (let i = 0; i < 3; i++) {
+      hAdd(g, hGeo('cone', 0.16, 0.62), hMat(0xff7f2a), r.cx - 8.8 + i * 0.45, 0.3, 7.25, Math.PI);
+      hAdd(g, hGeo('cone', 0.14, 0.4), hMat(0x2e7d32), r.cx - 8.8 + i * 0.45, 0.78, 7.25);
+    }
+  }
+}
+
+/* ---- 加拿大感恩节 ---- */
+{
+  const g = holidayGroups.thanksgiving, key = 'thanksgiving';
+  const leafCols = [0xd64533, 0xe67e22, 0xf2b134, 0xa83232];
+  const leafStr = (p, k, x, y, z, i) => {
+    const leaf = hAdd(p, hGeo('cone', 0.22, 0.5), hMat(leafCols[i % 4]), x, y - 0.25, z, Math.PI, i);
+    holAnim(k, leaf, 'sway');
+  };
+  holOutdoorStrings(g, key, leafStr, 14);
+  holBanner(g, 0, 6.4, 10, 0, 9.5, 1.9, '#9a3412', '#ffe8c2', '感恩节快乐', 'Happy Thanksgiving', '🍁 🦃 🌽');
+  holParticles(g, key, 220, 0xe67e22, 0.3, { x: 0, z: -8, w: 90, d: 80, h: 22 }); // 枫叶飘落
+  // 广场丰收桌：南瓜 + 玉米 + 麦穗
+  const harvest = (x, y, z, s) => {
+    const grp = new THREE.Group(); grp.position.set(x, y, z); grp.scale.setScalar(s); g.add(grp);
+    hAdd(grp, hGeo('box', 2.6, 0.14, 1.3), hMat(0x8a5a34), 0, 0.72, 0);
+    for (const [lx, lz] of [[-1.15, -0.5], [1.15, -0.5], [-1.15, 0.5], [1.15, 0.5]])
+      hAdd(grp, hGeo('box', 0.14, 0.72, 0.14), hMat(0x6b4a2f), lx, 0.36, lz);
+    holPumpkin(grp, key, -0.75, 0.79, 0, 0.95, false);
+    holPumpkin(grp, key, 0.15, 0.79, 0.22, 0.7, false);
+    for (let i = 0; i < 3; i++) { // 玉米
+      hAdd(grp, hGeo('cyl', 0.13, 0.16, 0.72), hMat(0xf2c94c), 0.75 + i * 0.3, 1.05, -0.25 + i * 0.22, 0.5, 0, 0.9);
+      hAdd(grp, hGeo('cone', 0.16, 0.5), hMat(0x7fb069), 0.75 + i * 0.3, 0.88, -0.25 + i * 0.22, 2.6, 0, 0.9);
+    }
+    for (let i = 0; i < 5; i++) // 麦穗
+      hAdd(grp, hGeo('cone', 0.09, 0.62), hMat(0xe3b34c), -0.2 + i * 0.16, 1.25, -0.42, 0, 0, (i - 2) * 0.18);
+    return grp;
+  };
+  harvest(8.2, 0, 10, 1.35);
+  harvest(-8.2, 0, 10, 1.1);
+  for (const hx of HOL_HOUSE_X) {
+    // 秋叶花环 + 门前南瓜 + 枫叶横幅
+    hAdd(g, hGeo('tor', 0.55, 0.17), new THREE.MeshLambertMaterial({ color: 0xc05621, flatShading: true }),
+      hx, 2.1, -24.18);
+    for (let i = 0; i < 8; i++) {
+      const a = i / 8 * Math.PI * 2;
+      hAdd(g, hGeo('cone', 0.14, 0.34), hMat(leafCols[i % 4]),
+        hx + Math.cos(a) * 0.55, 2.1 + Math.sin(a) * 0.55, -24.02, Math.PI, a);
+    }
+    holPumpkin(g, key, hx - 2.4, 0, -23.3, 1.0, false);
+    holPumpkin(g, key, hx + 2.4, 0, -23.3, 0.8, false);
+    holBanner(g, hx, 4.1, -24.35, 0, 5.6, 1.15, '#9a3412', '#ffe8c2', '感恩节快乐', 'Happy Thanksgiving');
+  }
+  for (const r of HOL_ROOMS) {
+    holRoomStrings(g, key, r.cx, r.two, leafStr, 16);
+    holBanner(g, r.cx, 4.55, 0.2, 0, 7.8, 1.5, '#9a3412', '#ffe8c2', '感恩节快乐', 'Happy Thanksgiving', '🍁 🦃 🌽');
+    harvest(r.cx + 8.6, 0, -6.3, 0.95);
+    if (r.two) harvest(r.cx + 8.8, GY, -6.5, 0.75);
+    holPumpkin(g, key, r.cx - 9.6, 0, 6.8, 0.9, false);
+    holPumpkin(g, key, r.cx - 8.7, 0, 7.1, 0.65, false);
+  }
+}
+
+/* ---- 万圣节 ---- */
+{
+  const g = holidayGroups.halloween, key = 'halloween';
+  const batStr = (p, k, x, y, z, i) => { if (i % 3 === 0) holBat(p, k, x, y - 0.45, z, 0.8); };
+  holOutdoorStrings(g, key, batStr, 12);
+  holBanner(g, 0, 6.4, 10, 0, 9.5, 1.9, '#2a1a4a', '#ff9f43', '万圣节快乐', 'Happy Halloween', '🎃 👻 🦇');
+  holPumpkin(g, key, 8.2, 0, 10, 2.1, true); // 广场大南瓜灯
+  holGhost(g, key, -8.2, 0.7, 10, 1.6);
+  holBat(g, key, -4, 6.5, 2, 1.2); holBat(g, key, 5, 7.2, -6, 1.0); holBat(g, key, 0, 8, -16, 1.3);
+  // 墓碑小点缀（广场边角，不挡路）
+  for (const [tx, tz, ry] of [[-11.5, 15.5, 0.3], [-10.2, 16.6, -0.2], [11.8, 15.8, 0.15]]) {
+    hAdd(g, hGeo('box', 0.95, 1.35, 0.18), hMat(0x8b95a5), tx, 0.62, tz, 0, ry, 0.06);
+    hAdd(g, hGeo('cyl', 0.47, 0.47, 0.18), hMat(0x8b95a5), tx, 1.3, tz, Math.PI / 2, ry);
+    holPumpkin(g, key, tx + 0.85, 0, tz + 0.4, 0.62, true);
+  }
+  for (const hx of HOL_HOUSE_X) {
+    holPumpkin(g, key, hx - 2.3, 0, -23.3, 1.05, true);
+    holPumpkin(g, key, hx + 2.3, 0, -23.3, 0.85, true);
+    holBanner(g, hx, 4.1, -24.35, 0, 5.6, 1.15, '#2a1a4a', '#ff9f43', '万圣节快乐', 'Happy Halloween');
+    holGhost(g, key, hx + 4.4, 1.1, -23.0, 0.95);
+    // 门楣蜘蛛网（放射线+弧线，线条）
+    const webPts = [];
+    const cxw = hx - 4.4, cyw = 4.3, czw = -24.25;
+    for (let i = 0; i <= 5; i++) {
+      const a = Math.PI + i / 5 * Math.PI / 2; // 左下扇区
+      webPts.push(cxw, cyw, czw, cxw + Math.cos(a) * 1.5, cyw + Math.sin(a) * 1.5, czw);
+    }
+    for (const rr of [0.5, 1.0, 1.45]) {
+      for (let i = 0; i < 5; i++) {
+        const a0 = Math.PI + i / 5 * Math.PI / 2, a1 = Math.PI + (i + 1) / 5 * Math.PI / 2;
+        webPts.push(cxw + Math.cos(a0) * rr, cyw + Math.sin(a0) * rr, czw,
+          cxw + Math.cos(a1) * rr, cyw + Math.sin(a1) * rr, czw);
+      }
+    }
+    const webGeo = new THREE.BufferGeometry();
+    webGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(webPts), 3));
+    g.add(new THREE.LineSegments(webGeo,
+      new THREE.LineBasicMaterial({ color: 0xdde3ee, transparent: true, opacity: 0.75 })));
+    hAdd(g, hGeo('sph', 0.14), hMat(0x1a1a2e), cxw - 0.75, cyw - 0.75, czw + 0.05); // 蜘蛛
+  }
+  for (const r of HOL_ROOMS) {
+    holRoomStrings(g, key, r.cx, r.two, batStr, 15);
+    holBanner(g, r.cx, 4.55, 0.2, 0, 7.8, 1.5, '#2a1a4a', '#ff9f43', '万圣节快乐', 'Happy Halloween', '🎃 👻 🦇');
+    holPumpkin(g, key, r.cx + 9.2, 0, -6.3, 1.25, true);
+    holGhost(g, key, r.cx - 9.3, 1.0, 6.6, 1.0);
+    if (r.two) { holPumpkin(g, key, r.cx + 9.4, GY, -6.5, 0.9, true); holGhost(g, key, r.cx - 9.3, GY + 1.0, 6.6, 0.85); }
+    // 墙角蜘蛛网（东北墙角高处）
+    const webPts = [];
+    const cxw = r.cx + 10.7, cyw = 5.7, czw = -7.7;
+    for (let i = 0; i <= 5; i++) {
+      const a = Math.PI + i / 5 * Math.PI / 2;
+      webPts.push(cxw, cyw, czw, cxw + Math.cos(a) * 1.7, cyw, czw - Math.sin(a) * 1.7);
+    }
+    for (const rr of [0.55, 1.1, 1.6]) {
+      for (let i = 0; i < 5; i++) {
+        const a0 = Math.PI + i / 5 * Math.PI / 2, a1 = Math.PI + (i + 1) / 5 * Math.PI / 2;
+        webPts.push(cxw + Math.cos(a0) * rr, cyw, czw - Math.sin(a0) * rr,
+          cxw + Math.cos(a1) * rr, cyw, czw - Math.sin(a1) * rr);
+      }
+    }
+    const webGeo = new THREE.BufferGeometry();
+    webGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(webPts), 3));
+    g.add(new THREE.LineSegments(webGeo,
+      new THREE.LineBasicMaterial({ color: 0xdde3ee, transparent: true, opacity: 0.7 })));
+  }
+}
+
+// 激活当前主题 + 徽标
+for (const def of HOLIDAY_DEFS) holidayGroups[def.key].visible = def.key === activeHoliday;
+function renderHolidayBadge() {
+  const el = document.getElementById('holidayBadge');
+  if (!el) return;
+  const def = HOLIDAY_DEFS.find(d => d.key === activeHoliday);
+  el.style.display = def ? 'block' : 'none';
+  if (def) el.textContent = lang === 'zh' ? def.zh : def.en;
+}
+function updateHoliday(dt, nowMs) {
+  if (!activeHoliday) return;
+  const t = nowMs / 1000;
+  const night = 1 - envCur.day;
+  for (const a of holidayAnims) {
+    if (a.key !== activeHoliday && a.key !== '__cake') continue;
+    if (a.type === 'twinkle') {
+      const s = 0.82 + 0.38 * Math.sin(t * 4.2 + a.phase * 7);
+      const bs = a.baseScale || { x: 1, y: 1, z: 1 };
+      a.obj.scale.set(bs.x * s, bs.y * s, bs.z * s);
+    } else if (a.type === 'sway') {
+      a.obj.rotation.z = Math.sin(t * 1.6 + a.phase) * 0.14;
+    } else if (a.type === 'bob') {
+      a.obj.position.y = a.baseY + Math.sin(t * 1.8 + a.phase) * 0.14;
+      a.obj.rotation.z = Math.sin(t * 1.3 + a.phase) * 0.07;
+    } else if (a.type === 'float') {
+      a.obj.position.y = a.baseY + Math.sin(t * 1.5 + a.phase) * 0.28;
+      a.obj.rotation.y = Math.sin(t * 0.7 + a.phase) * 0.5;
+    } else if (a.type === 'spin') {
+      a.obj.rotation.y = t * 1.4;
+    } else if (a.type === 'bat') {
+      a.obj.position.y = a.baseY + Math.sin(t * 2.6 + a.phase) * 0.3;
+      a.obj.position.x = a.baseX + Math.sin(t * 0.55 + a.phase) * 1.1;
+      const flap = Math.sin(t * 11 + a.phase) * 0.65;
+      if (a.obj.userData.wings) {
+        a.obj.userData.wings[0].rotation.z = flap;
+        a.obj.userData.wings[1].rotation.z = -flap;
+      }
+    } else if (a.type === 'particles') {
+      const { drops, area, pos } = a;
+      for (let i = 0; i < drops.length; i++) {
+        const d = drops[i];
+        d.y -= d.v * dt * (activeHoliday === 'christmas' ? 1 : 0.75);
+        if (d.y < 0) { d.y = area.h; d.x = area.x + (Math.random() - 0.5) * area.w; d.z = area.z + (Math.random() - 0.5) * area.d; }
+        pos[i * 3] = d.x + Math.sin(t * 1.4 + d.ph) * 0.8;
+        pos[i * 3 + 1] = d.y;
+        pos[i * 3 + 2] = d.z + Math.cos(t * 1.1 + d.ph) * 0.6;
+      }
+      a.obj.geometry.attributes.position.needsUpdate = true;
+      a.obj.material.opacity = activeHoliday === 'christmas' ? 0.55 + night * 0.4 : 0.85;
+    }
+  }
+}
+
+
 /* ============ 天气 + 昼夜环境系统 ============
    天气：浏览器定位（点按钮才请求；有缓存位置则自动用）+ Open-Meteo 免费 API；
    定位被拒/失败回退 Burnaby。自动昼夜按定位经纬度在 Open-Meteo 取到的
@@ -3109,6 +3787,7 @@ function loop(now) {
   try { updateTrain(dt); } catch (e) { if (!loopErrLogged) { loopErrLogged = true; console.error(e); } }
   try { updateEnvironment(dt, now); } catch (e) { if (!loopErrLogged) { loopErrLogged = true; console.error(e); } }
   try { updatePolish(dt, now); } catch (e) { if (!loopErrLogged) { loopErrLogged = true; console.error(e); } }
+  try { updateHoliday(dt, now); } catch (e) { if (!loopErrLogged) { loopErrLogged = true; console.error(e); } }
   renderer.render(scene, camera);
 }
 requestAnimationFrame(loop);
@@ -3140,6 +3819,7 @@ function applyLang() {
   document.getElementById('btnModeDay').textContent = t.modeDay;
   document.getElementById('btnModeNight').textContent = t.modeNight;
   renderWeatherBadge();
+  renderHolidayBadge();
   const list = document.getElementById('menuList');
   list.innerHTML = '';
   for (const a of APPS) {
