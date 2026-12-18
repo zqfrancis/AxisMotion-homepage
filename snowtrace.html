@@ -401,7 +401,7 @@ $('tip').hidden=m!=='play'
 }
 function reset(i=0,playing=true,retry=false){
 if(!retry){t=peak=0;first=i}
-accident=null;assist=0;wipe.style.opacity=0;seg=i;bird=0;s=cp[i];x=dx=j=jv=lean=crash=banking=until=0;v=3.7;held=false;pool=[];points.array.fill(-3000);points.needsUpdate=true;follow=aim=null;keys={};setScout(false);change(playing?'play':'intro');begin()
+clearCheck();accident=null;assist=0;wipe.style.opacity=0;seg=i;bird=0;s=cp[i];x=dx=j=jv=lean=crash=banking=until=0;v=3.7;held=false;pool=[];points.array.fill(-3000);points.needsUpdate=true;follow=aim=null;keys={};setScout(false);change(playing?'play':'intro');begin()
 if(playing)message('0'+(i+1)+'　 /　 '+names[i])
 }
 const notes=[
@@ -467,6 +467,35 @@ if(localStorageSafeLang()==='en')$('house').textContent='Game House'
 function localStorageSafeLang(){try{return localStorage.getItem('axismotion-lang')}catch{return 'zh'}}
 // Contact tests use the same local transforms as the visible objects.
 const softStep=u=>{u=clamp(u,0,1);return u*u*(3-2*u)}
+// Edge pressure builds after the tail starts to swing. Keep one edge throughout a check.
+let checkLoad=0,checkSide=1,checkPulse=0
+function clearCheck(){checkLoad=checkPulse=0;checkSide=1}
+function checkYaw(){
+ const normal=-.14-Math.atan2(dx,max(v,.1))-.3*lean
+ const across=-checkSide*(1.42+.15*clamp(1-v/3,0,1))
+ return normal+(across-normal)*softStep(checkLoad)
+}
+function speedCheck(dt,brake,dir){
+ if(j>0||jv!==0){checkPulse=0;checkLoad=max(0,checkLoad-dt*7);return}
+ if(brake&&checkLoad===0){
+  checkSide=dir||Math.sign(abs(dx)>.4?dx:abs(lean)>.15?lean:angle(s+4)-angle(s))||1
+  checkPulse=.155
+ }
+ checkPulse=max(0,checkPulse-dt)
+ checkLoad=clamp(checkLoad+dt*((brake||held||checkPulse>0)?4.85:-3.6),0,1)
+}
+function edgeSpray(){
+ const yaw=checkYaw(),a=angle(s),power=min(1,v/10)*checkLoad
+ for(let n=0;n<2+power*4;n++){
+  const z=r()*1.42-.64,side=sin(yaw)*z,along=cos(yaw)*z
+  const p=pos(s-along,x+side,.065)
+  const lateral=(r()-.5)*2.3-checkSide*(1.2+power*2)*max(0,z)
+  const forward=(1+r()*2)*power
+  pool[ptr]={p,u:cos(a)*lateral+sin(a)*forward,dz:sin(a)*lateral-cos(a)*forward,
+    w:.64+r()*(1.12+power*2.1),life:.18+r()*.26}
+  ptr=(ptr+1)%150
+ }
+}
 let accident=null,assist=0
 const wipe=document.createElement('div')
 wipe.style.cssText='position:fixed;inset:0;background:#e5f5ff;pointer-events:none;opacity:0'
@@ -498,7 +527,7 @@ function contact(){
  return ''
 }
 function collide(reason,out=false){
- const side=Math.sign(x)||Math.sign(dx)||1
+ clearCheck();const side=Math.sign(x)||Math.sign(dx)||1
  const lip=out?clamp(.64+v*.02,.65,.96):clamp(.12+j*.24,.12,.44)
  accident={out,side,age:0,start:s,offset:x/mult,speed:v,air:j,lip,reason,landed:false,
   advance:min(max(0,(cp[seg+1]??L)-s-.12),out?clamp(v*.34,1,4):.34),
@@ -572,6 +601,7 @@ let dir=+(keys.ArrowRight||keys.KeyD||0)-(keys.ArrowLeft||keys.KeyA||0),brake=ke
 if(assist>.48)dir=0
 lean+=(dir-lean)*(1-exp(-dt*8*grip))
 if(tuck||dir)held=false
+speedCheck(dt,brake,dir)
 let grade=ground(s-.5,x)-ground(s+.5,x),bank=ground(s,x+.5)-ground(s,x-.5),curve=(angle(s+1)-angle(s-1))*.5
 if(held&&!j)v=0
 else if(!j)v=clamp(v+dt*(brake?-10:gravity*(1.14+grade*9.8+(tuck?1.94:0))-(powder?.052:.032)*v*v-(powder?1.08:.62)*abs(lean)-bank*dx*5/max(2,v)),0,19)
@@ -592,7 +622,8 @@ if(t-origin>=pass.length*.05)pass.push([+(t-origin).toFixed(3),+s.toFixed(3),+x.
 if(s>=L||seg<7&&s>=cp[seg+1]){
 let saved=complete();if(s>=L){toast=saved?'Finish　·　New segment best':clean?'Finish　·　Clean segment':'Finish　·　Practice pass';change('done');return}
 seg++;begin();message((saved?'Best saved　·　':'')+'0'+(seg+1)+'　'+names[seg])}
-if(!j&&v>2&&(abs(lean)>.32||brake||powder))for(let i=0;i<1+3*abs(lean)+(brake?3:0);i++){let p=pos(s-.48,x+r()*.2-.1,.06);pool[ptr]={p,u:(r()-.5)*2-lean*2.3,w:r()*(1.1+abs(lean)*2)*(powder?1.35:1),life:.36};ptr=(ptr+1)%150}
+if(!j&&v>1&&checkLoad>.23)edgeSpray()
+else if(!j&&v>2&&(abs(lean)>.32||powder))for(let i=0;i<1+3*abs(lean)+(brake?3:0);i++){let p=pos(s-.48,x+r()*.2-.1,.06);pool[ptr]={p,u:(r()-.5)*2-lean*2.3,w:r()*(1.1+abs(lean)*2)*(powder?1.35:1),life:.36};ptr=(ptr+1)%150}
 }
 function pose(){
 let P=pos(s,x),a=angle(s),tiltX=Math.atan(ground(s+.5,x)-ground(s-.5,x)),roll=Math.atan(ground(s,x+.5)-ground(s,x-.5)),crouch=keys.ArrowUp||keys.KeyW||j>.1?.16:0
@@ -603,9 +634,22 @@ const rollAir=f&&f.out?sin(PI*clamp(f.age/f.lip,0,1)):0
 if(f){crouch=0;roll=clamp(roll,-.32,.32)}
 rider.position.copy(P);rider.position.y+=j+.045
 rider.rotation.set(tiltX,-a,roll,'YXZ')
-deck.rotation.set(0,-.14-Math.atan2(dx,max(v,.1))-.3*lean,-lean*.24,'YXZ')
+const check=softStep(checkLoad),edge=softStep((checkLoad-.27)/.73)
+const pressure=edge*(.65+.35*min(1,v/5)),sweep=sin(PI*check)
+deck.rotation.set(0,checkYaw(),-lean*.24*(1-check)+checkSide*.44*pressure,'YXZ')
+deck.position.y=.04*pressure
+deck.position.x=-checkSide*.10*sweep
 body.position.set(lean*.205,.69-crouch-.09*abs(lean),.04)
 body.rotation.set(-.13-crouch,-.65,-lean*.36,'ZXY');helmet.rotation.y=.5
+if(check>0){
+ // Flex at the hips, load the uphill edge and keep the gaze down the trail.
+ body.position.lerp(V(checkSide*.075,.557-.098*pressure,.17*pressure),check)
+ body.rotation.set(body.rotation.x*(1-check)-.33*check,
+   -.65*(1-check)-checkSide*.32*check,
+   body.rotation.z*(1-check)-checkSide*(.12*check+.16*sweep),'ZXY')
+ helmet.rotation.y=.5*(1-check)+checkSide*.22*check
+ helmet.rotation.x=.18*check
+}else helmet.rotation.x=0
 if(f){
  // Board stays attached to the boots as the rider lands on a hip and pushes up.
  const fold=down*.46+push*.2
@@ -619,8 +663,19 @@ if(f){
 for(let [h,k,u,l] of legs){
 let hip=V(.054*h,0,.13*h).applyQuaternion(body.quaternion).add(body.position),foot=V(0,.16,h*.29).applyQuaternion(deck.quaternion)
 k.position.lerpVectors(hip,foot,.5).add(V(.144+crouch*.34,.022,h*.055-.08+.19*down))
+if(check>0){
+ foot.add(deck.position)
+ hip.lerp(V(-h*checkSide*.145,0,0).add(body.position),check)
+ const mid=hip.clone().lerp(foot,.5)
+ mid.x+=checkSide*(.05-h*.038);mid.y+=.045*pressure;mid.z-=.148+.083*pressure
+ k.position.lerp(mid,check)
+}
 bone(u,k.position,hip);bone(l,foot,k.position)}
 for(let [h,o] of arms){o.rotation.z=h*(.7+abs(lean)*.45+crouch)+.3*lean;o.rotation.x=.15+h*.27
+if(check>0){
+ o.rotation.z+=(h*(1.04+.22*sweep)-checkSide*.14-o.rotation.z)*check
+ o.rotation.x+=(.12+h*checkSide*.4-o.rotation.x)*check
+}
 if(f){o.rotation.z=h*(.78+rollAir*.96+.46*push)+side*down*.8;o.rotation.x=.15+h*.27+down*1.14-push*.57}}
 shadow.position.copy(P);shadow.position.y+=.06;shadow.rotation.set(tiltX-PI/2,-a,0,'YXZ');shadow.material.opacity=.7/(j+1)
 return P
@@ -654,7 +709,7 @@ let focus=scout?pan:s
 let row=clamp(Math.floor(95-at(focus,1)),0,794);let firstRow=max(0,row-80);snowfield.geometry.setDrawRange(firstRow*744,(min(794,row+108)-firstRow)*744)
 for(let [start,o] of chunks)o.visible=start<focus+(scout?48:mobile?78:104)&&start>focus-76
 crown.visible=caps.visible=bird>.42;if(bird>.42)for(let o of edges)o.visible=false
-if(state==='play'&&!scout&&!$('ui').classList.contains('open'))pool.forEach((f,i)=>{f.life-=dt;f.p.y+=f.w*dt;f.w-=dt*7;f.p.x+=f.u*dt;points.setXYZ(i,f.p.x,f.life>0?f.p.y:-3000,f.p.z)})
+if(state==='play'&&!scout&&!$('ui').classList.contains('open'))pool.forEach((f,i)=>{f.life-=dt;f.p.y+=f.w*dt;f.w-=dt*7;f.p.x+=f.u*dt;f.p.z+=(f.dz||0)*dt;points.setXYZ(i,f.p.x,f.life>0?f.p.y:-3000,f.p.z)})
 points.needsUpdate=true;flakes.position.copy(P);flakes.position.y+=sin(now*.0007);ghostFrame()
 $('speed').textContent=Math.round((accident?.out&&!accident.landed?accident.speed:v)*3.6);$('time').textContent=clock(t);$('dist').textContent='0'+(seg+1)+' / '+names[seg];$('count').textContent=(record?'Best '+record.time.toFixed(2)+'s  ·  ':'')+Math.floor(100*s/L)+'%';$('rail').style.width=100*s/L+'%';$('tip').textContent=scout?'':held?'已停稳　·　按加速继续':t<until?toast:''
 avg=avg*.95+dt*.05
