@@ -1341,10 +1341,78 @@ function addGlow(parent, x, y, z, scale) {
   sp.position.set(x, y, z); sp.scale.set(scale, scale, 1);
   parent.add(sp); polish.glows.push(sp); return sp;
 }
-for (const [lx, lz] of [[5.2, 8], [-5.2, 0], [5.2, -8], [-5.2, -16], [5.2, -24]])
-  addGlow(scene, lx, 3.2, lz, 3.4);
+for (const [lx, lz] of LAMP_SPOTS) addGlow(scene, lx, 3.2, lz, 3.4); // 光晕与 LAMP_SPOTS 同源，不另抄坐标
 addGlow(loco, 3.65, 1.3, 0, 2.6); // 车头灯光晕
 
+/* ---- 夜间照明（基础设施，2026-12-18 Francis 定：出生点附近晚上太暗）----
+   中央广场篝火 + 通往每间房子的路上矮公园景观灯。
+   基础设施层：与节日主题无关，8 种主题状态（无节日+七套）下完全一致，
+   主题代码不触碰，只随昼夜系统（envCur）开关，黎明黄昏渐变。
+   真实点光源只给篝火一盏（加原有高路灯 4 盏），矮灯用自发光灯头 +
+   光晕 sprite + 地面光斑假光，保手机性能。 */
+const BONFIRE = { x: 0, z: 10, r: 1.55 }; // 广场中心；占地克制，周围环形通道宽裕
+const bonfire = { flames: [], sparks: null, sparkSeed: [], light: null, glow: null, poolMat: null, emberMat: null };
+{
+  const g = new THREE.Group(); g.position.set(BONFIRE.x, 0, BONFIRE.z);
+  // 灰烬盘 + 石圈
+  const ash = new THREE.Mesh(new THREE.CircleGeometry(1.3, 24), mat(0x3a332c));
+  ash.rotation.x = -Math.PI / 2; ash.position.y = 0.085; ash.receiveShadow = true; g.add(ash);
+  bonfire.emberMat = new THREE.MeshBasicMaterial({ color: 0x2a2018 });
+  const ember = new THREE.Mesh(new THREE.CircleGeometry(0.78, 20), bonfire.emberMat);
+  ember.rotation.x = -Math.PI / 2; ember.position.y = 0.1; g.add(ember);
+  const stoneGeo = new THREE.DodecahedronGeometry(0.3, 0);
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * Math.PI * 2;
+    const st = new THREE.Mesh(stoneGeo, roadEdgeMat);
+    st.position.set(Math.cos(a) * 1.38, 0.18, Math.sin(a) * 1.38);
+    st.scale.y = 0.72; st.rotation.y = a * 2.3; st.castShadow = true; g.add(st);
+  }
+  // 木柴：下层交叉平放 + 上层斜搭成锥
+  const logMat = new THREE.MeshLambertMaterial({ color: 0x6b4423, map: woodTex });
+  const logGeo = new THREE.CylinderGeometry(0.11, 0.13, 1.5, 7);
+  for (let i = 0; i < 3; i++) {
+    const log = new THREE.Mesh(logGeo, logMat);
+    log.rotation.z = Math.PI / 2; log.rotation.y = i * Math.PI / 3;
+    log.position.y = 0.2 + i * 0.05; log.castShadow = true; g.add(log);
+  }
+  for (let i = 0; i < 5; i++) {
+    const a = i / 5 * Math.PI * 2 + 0.4;
+    const log = new THREE.Mesh(logGeo, logMat);
+    log.position.set(Math.cos(a) * 0.42, 0.52, Math.sin(a) * 0.42);
+    log.rotation.z = Math.cos(a) * 0.85; log.rotation.x = -Math.sin(a) * 0.85;
+    log.castShadow = true; g.add(log);
+  }
+  // 分层火焰：外橙/中金/内黄，叠加混合，摇曳由 updatePolish 驱动
+  const flameCols = [[0.62, 1.9, 0xff6a1a, 0.5], [0.44, 1.45, 0xffa62b, 0.62], [0.26, 0.95, 0xffd76a, 0.8]];
+  flameCols.forEach(([r, h, col, op], i) => {
+    const f = new THREE.Mesh(new THREE.ConeGeometry(r, h, 9),
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op,
+        blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    f.position.y = 0.35 + h / 2; f.userData.ph = i * 2.1;
+    g.add(f); bonfire.flames.push(f);
+  });
+  // 火星上升（70 点循环）
+  const SPARK_N = 70, sparkPos = new Float32Array(SPARK_N * 3);
+  for (let i = 0; i < SPARK_N; i++)
+    bonfire.sparkSeed.push({ ph: (i * 0.618) % 1, sp: 0.16 + (i % 7) * 0.022, a: i * 2.4 });
+  const sparkGeo = new THREE.BufferGeometry();
+  sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
+  bonfire.sparks = new THREE.Points(sparkGeo, new THREE.PointsMaterial({
+    color: 0xffc46b, size: 0.09, map: glowTex, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+  bonfire.sparks.frustumCulled = false; g.add(bonfire.sparks);
+  // 地面暖光池（假光斑）+ 光晕 + 真实点光源（照明广场与出生点大道）
+  bonfire.poolMat = new THREE.MeshBasicMaterial({ map: glowTex, color: 0xff9a3c,
+    transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  const pool = new THREE.Mesh(new THREE.PlaneGeometry(13, 13), bonfire.poolMat);
+  pool.rotation.x = -Math.PI / 2; pool.position.y = 0.095; g.add(pool);
+  bonfire.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffa64d,
+    transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+  bonfire.glow.position.y = 1.25; bonfire.glow.scale.set(6.4, 6.4, 1); g.add(bonfire.glow);
+  bonfire.light = new THREE.PointLight(0xff8c3a, 0, 30, 1.8);
+  bonfire.light.position.y = 1.7; g.add(bonfire.light);
+  scene.add(g);
+}
 // ---- 四间房子建筑细节：石基 / 墙角柱 / 檐口 / 门框台阶 / 门灯 / 窗台花箱 / 烟囱 ----
 const trimWoodMat = new THREE.MeshLambertMaterial({ color: 0x5a3a1e, map: woodTex });
 const foundationMat = new THREE.MeshLambertMaterial({ color: 0x8a8074, map: castleStoneTex });
@@ -1433,6 +1501,41 @@ const BENCH_SPOTS = [
   [34, 6, Math.PI / 1.6], // 湖边方向（目的地长椅，非广场对称组）
 ];
 for (const [bx, bz, bry] of BENCH_SPOTS) bench(bx, bz, bry);
+// 矮景观灯落点：由 ROADS 派生（斜路两侧交错、每 ~7.5 米一盏，路缘外 0.95），
+// 主大道手动交错（出生点→广场→道馆）；过滤口径：离广场中心 ≥13.8（不进花坛环）、
+// distToRoads ≥0.55、避长椅/高路灯。PATH_LIGHT_SPOTS 为唯一出处，碰撞共用。
+const PATH_LIGHT_SPOTS = [[4.9, 25], [-4.9, 17.5], [4.9, -3], [-4.9, -12.5]];
+ROADS.forEach((r, ri) => {
+  if (r.name === 'dojo') return;
+  const dx = r.x1 - r.x0, dz = r.z1 - r.z0, len = Math.hypot(dx, dz);
+  const ux = dx / len, uz = dz / len, px = -uz, pz = ux;
+  let side = ri % 2 ? 1 : -1;
+  for (let d = 5.5; d < len - 3; d += 7.5, side = -side) {
+    const x = r.x0 + ux * d + px * side * (r.w / 2 + 0.95);
+    const z = r.z0 + uz * d + pz * side * (r.w / 2 + 0.95);
+    if (Math.hypot(x, z - 10) < 13.8 || distToRoads(x, z) < 0.55) continue;
+    if (BENCH_SPOTS.some(([bx, bz]) => Math.hypot(x - bx, z - bz) < 2.4)) continue;
+    if (LAMP_SPOTS.some(([lx, lz]) => Math.hypot(x - lx, z - lz) < 2.6)) continue;
+    PATH_LIGHT_SPOTS.push([x, z]);
+  }
+});
+const pathLightHeadMat = new THREE.MeshBasicMaterial({ color: 0x8a7a5a });
+const pathLightPoolMat = new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffb45e,
+  transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+for (const [lx, lz] of PATH_LIGHT_SPOTS) {
+  const g = new THREE.Group(); g.position.set(lx, 0, lz);
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 0.78, 8), mat(0x2e2a26));
+  post.position.y = 0.39; post.castShadow = true; g.add(post);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.4, 0.34), pathLightHeadMat);
+  head.position.y = 0.95; g.add(head);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.26, 4), mat(0x2e2a26));
+  cap.position.y = 1.28; cap.rotation.y = Math.PI / 4; g.add(cap);
+  const pool = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 3.6), pathLightPoolMat);
+  pool.rotation.x = -Math.PI / 2; pool.position.y = 0.09; g.add(pool);
+  scene.add(g);
+  addGlow(scene, lx, 0.95, lz, 1.9); // 光晕随 polish.glows 昼夜开关
+}
+
 // 长椅石板垫：每把椅子脚下圆形石板，位置是设计好的落点不是随手摆
 const benchPadMat = new THREE.MeshLambertMaterial({ color: 0xd9c08a, map: stoneTex });
 for (const [bx, bz] of BENCH_SPOTS) {
@@ -1472,6 +1575,8 @@ for (let k = 0; k < 8; k++) {
 // 长椅/路灯/围栏/树/石头/招牌柱/道馆灯笼柱，看得见的物件穿不过。
 for (const [bx, bz] of BENCH_SPOTS) CIRCLES.push({ x: bx, z: bz, r: 0.85 });
 for (const [lx, lz] of LAMP_SPOTS) CIRCLES.push({ x: lx, z: lz, r: 0.3 });
+CIRCLES.push({ x: BONFIRE.x, z: BONFIRE.z, r: BONFIRE.r }); // 广场篝火（基础设施，主题无关）
+for (const [lx, lz] of PATH_LIGHT_SPOTS) CIRCLES.push({ x: lx, z: lz, r: 0.22 }); // 矮景观灯
 for (const [fx, fz] of FENCE_SPOTS) CIRCLES.push({ x: fx, z: fz, r: 0.16 });
 for (const [tx, tz] of TREE_SPOTS) CIRCLES.push({ x: tx, z: tz, r: 0.55 });
 for (const [rx, rz, rr] of ROCK_SPOTS) CIRCLES.push({ x: rx, z: rz, r: rr });
@@ -1701,6 +1806,33 @@ function updatePolish(dt, nowMs) {
   // 灯光晕：夜里/黄昏亮起，白天收敛（与路灯点光源同一口径）
   const lampOn = Math.max(0, Math.min(1, (1 - d) * 1.15 + tw * 0.55 + cl * 0.22 + envCur.rain * 0.3));
   for (const sp of polish.glows) sp.material.opacity = lampOn * 0.75;
+  // 夜间照明（基础设施，只随昼夜开关，主题无关）：矮灯灯头/光斑 + 广场篝火
+  pathLightHeadMat.color.copy(mixCol(0x8a7a5a, 0xffd76a, lampOn));
+  pathLightPoolMat.opacity = lampOn * 0.3;
+  const fireOn = Math.max(0, Math.min(1, (1 - d) * 1.35 + tw * 0.5 - 0.08)); // 白天熄灭留余烬，黄昏渐燃，夜里全开
+  const flicker = 0.88 + 0.12 * Math.sin(t * 11) + 0.06 * Math.sin(t * 23 + 1.7);
+  bonfire.light.intensity = fireOn * 36 * flicker;
+  bonfire.glow.material.opacity = fireOn * 0.8 * flicker;
+  bonfire.poolMat.opacity = fireOn * 0.3 * flicker;
+  bonfire.emberMat.color.copy(mixCol(0x2a2018, 0xff5a1a, fireOn * flicker));
+  for (const f of bonfire.flames) {
+    f.visible = fireOn > 0.02;
+    const sway = 1 + 0.1 * Math.sin(t * 9 + f.userData.ph) + 0.05 * Math.sin(t * 17 + f.userData.ph * 2);
+    f.scale.set(fireOn * (2 - sway) * 0.96, fireOn * sway, fireOn * (2 - sway) * 0.96);
+    f.rotation.y = t * (0.7 + f.userData.ph * 0.12);
+    f.rotation.z = 0.06 * Math.sin(t * 6.3 + f.userData.ph);
+  }
+  bonfire.sparks.visible = fireOn > 0.02;
+  if (bonfire.sparks.visible) {
+    const pos = bonfire.sparks.geometry.attributes.position;
+    bonfire.sparkSeed.forEach((s, i) => {
+      const cyc = (t * s.sp + s.ph) % 1;
+      const rad = 0.45 * (1 - cyc) + 0.08;
+      pos.setXYZ(i, Math.cos(s.a + t * 1.8) * rad, 0.7 + cyc * 2.7, Math.sin(s.a + t * 1.8) * rad);
+    });
+    pos.needsUpdate = true;
+    bonfire.sparks.material.opacity = fireOn * 0.9;
+  }
   // 彩旗摆动
   for (const f of polish.flags) {
     f.rotation.x = Math.sin(t * 2.6 + f.userData.ph) * 0.38;
