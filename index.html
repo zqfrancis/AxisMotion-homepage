@@ -783,6 +783,13 @@ const ROADS = [
   { name: 'dojo',  x0: 0,   z0: -23.5, x1: 0,    z1: 31,   w: 9,   apron: 0 },
   { name: 'piano', x0: 20,  z0: -23.6, x1: 10,   z1: 4.5,  w: 4.6, apron: 3.0 },
   { name: 'tool',  x0: 40,  z0: -23.6, x1: 11.5, z1: 14.5, w: 4.6, apron: 3.1 },
+  // 北上之路（P2）：道馆正挡南北轴线，城堡之路从大道东侧分出，
+  // 沿房子街前横巷东行、穿道馆与琴房之间的空隙北上，再斜回中轴，
+  // 经车站门洞、桥拱到城堡台地石阶脚下。四段 y 逐段抬高防重叠闪烁。
+  { name: 'northA', x0: 0,  z0: -21, x1: 10, z1: -21, w: 4.6, apron: 0, y: 0.08 },
+  { name: 'northB', x0: 10, z0: -21, x1: 10, z1: -38, w: 4.6, apron: 0, y: 0.09 },
+  { name: 'northC', x0: 10, z0: -38, x1: 0,  z1: -47, w: 4.6, apron: 0, y: 0.10 },
+  { name: 'northD', x0: 0,  z0: -47, x1: 0,  z1: -59, w: 5.0, apron: 0, y: 0.11 },
 ];
 function distToRoads(x, z) {
   let best = 1e9;
@@ -802,12 +809,12 @@ for (const r of ROADS) {
   // 路肩：比路面宽 0.8 的深色垫层，路面与草地之间有收口、不生硬
   const shGeo = new THREE.PlaneGeometry(r.w + 0.8, len); shGeo.rotateX(-Math.PI / 2);
   const shoulder = new THREE.Mesh(shGeo, roadShoulderMat);
-  shoulder.position.set((r.x0 + r.x1) / 2, 0.055, (r.z0 + r.z1) / 2);
+  shoulder.position.set((r.x0 + r.x1) / 2, (r.y || 0.07) - 0.015, (r.z0 + r.z1) / 2);
   shoulder.rotation.y = ang; shoulder.receiveShadow = true; scene.add(shoulder);
   const tex = pathTex.clone(); tex.repeat.set(r.w / 3, len / 3); tex.needsUpdate = true;
   const geo = new THREE.PlaneGeometry(r.w, len); geo.rotateX(-Math.PI / 2);
   const road = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0xcbb27f, map: tex }));
-  road.position.set((r.x0 + r.x1) / 2, 0.07, (r.z0 + r.z1) / 2);
+  road.position.set((r.x0 + r.x1) / 2, r.y || 0.07, (r.z0 + r.z1) / 2);
   road.rotation.y = ang;
   road.receiveShadow = true;
   scene.add(road);
@@ -815,7 +822,7 @@ for (const r of ROADS) {
   const capTex = pathTex.clone(); capTex.repeat.set(r.w / 3, r.w / 3); capTex.needsUpdate = true;
   const cap = new THREE.Mesh(new THREE.CircleGeometry(r.w / 2, 24),
     new THREE.MeshLambertMaterial({ color: 0xcbb27f, map: capTex }));
-  cap.rotation.x = -Math.PI / 2; cap.position.set(r.x0, 0.068, r.z0);
+  cap.rotation.x = -Math.PI / 2; cap.position.set(r.x0, (r.y || 0.07) - 0.002, r.z0);
   cap.receiveShadow = true; scene.add(cap);
   // 广场扇形衔接盘：斜路汇入广场处圆角过渡，压过花坛环/草皮与广场连成一片
   if (r.apron) {
@@ -830,7 +837,7 @@ for (const r of ROADS) {
   }
   // 路缘石：退到路肩外沿（路宽/2+0.75），沿两侧每 ~3.6 米一颗；
   // 靠广场/衔接盘/其他路口处跳过，不立在路面与广场通行区（主大道已有路灯，不加）
-  if (r.name !== 'dojo') {
+  if (r.name !== 'dojo' && r.name !== 'northA') {
     const ux = dx / len, uz = dz / len, px = -uz, pz = ux;
     const stoneGeo = new THREE.DodecahedronGeometry(0.22, 0);
     for (let d = 3.4; d < len - 3.2; d += 3.6) for (const side of [-1, 1]) {
@@ -838,6 +845,7 @@ for (const r of ROADS) {
       const sz = r.z0 + uz * d + pz * side * (r.w / 2 + 0.75);
       if (Math.hypot(sx, sz - 10) < 13.2) continue; // 广场花坛环内不放
       if (distToRoads(sx, sz) < 0.45) continue; // 不压其他路/衔接盘
+      if (Math.abs(sx) < 8.6 && sz < -50.4 && sz > -63) continue; // 车站月台/石阶区不放路缘石
       const st = new THREE.Mesh(stoneGeo, roadEdgeMat);
       st.position.set(sx, 0.14, sz);
       st.scale.y = 0.65; st.rotation.y = d * 1.7 + side; st.castShadow = true;
@@ -1044,6 +1052,7 @@ for (let i = 0; i < 30; i++) {
 /* ============ 魔法区：城堡 / 湖 / 群山 / 高架桥 / 列车（原创低模造型） ============ */
 const EXTRA_BOXES = [];
 const CIRCLES = [];
+const NORTH_GLOWS = []; // 北上之路灯具光晕（车站/桥拱/台地），polish 段统一生成 sprite
 
 // ---- 湖（东边） ----
 const LAKE = { x: 58, z: 15, r: 18 };
@@ -1156,8 +1165,19 @@ function makeCastleSign() {
 const castle = new THREE.Group();
 const stone = 0x9a8f7d, spireCol = 0x3a4a6b;
 const castleStoneMat = new THREE.MeshLambertMaterial({ color: stone, map: castleStoneTex });
-const cHill = new THREE.Mesh(new THREE.CylinderGeometry(24, 30, 4, 10), mat(0x5d7a45));
+// 城堡山丘改椭圆台地：旧正圆丘南缘伸到 z=-48，把车站和城堡招牌都埋进坡里；
+// 现南北压扁（scale.z=0.517），南坡脚落在桥北 z≈-62.5，台地顶 z≈-65.6 起，
+// 玩家穿桥拱后登石阶上台地前庭，脚下高度由 castleHillHeight 给出。
+const cHill = new THREE.Mesh(new THREE.CylinderGeometry(24, 30, 4, 28), mat(0x5d7a45));
+cHill.scale.z = 0.517;
 cHill.position.y = 2; cHill.receiveShadow = true; castle.add(cHill);
+function castleHillHeight(x, z) {
+  const q = Math.hypot(x / 30, (z + 78) / 15.5); // 椭圆台地归一半径（底 30×15.5、顶 24×12.4）
+  if (q >= 1) return 0;
+  if (q <= 0.8) return 4;
+  const t = (1 - q) / 0.2;
+  return 4 * t * t * (3 - 2 * t); // smoothstep 坡面，上下收口不顿挫
+}
 const keep = new THREE.Mesh(new THREE.BoxGeometry(16, 13, 11), castleStoneMat);
 keep.position.y = 4 + 6.5; keep.castShadow = true; keep.receiveShadow = true; castle.add(keep);
 const hall = new THREE.Mesh(new THREE.BoxGeometry(9, 8, 17), castleStoneMat);
@@ -1202,15 +1222,65 @@ for (const lx of [-1.9, 1.9]) {
 }
 const cSignMat = new THREE.MeshBasicMaterial({ map: makeCastleSign() });
 signMats.push({ castle: true, mat: cSignMat });
+// 招牌从城门正前方挪到台地东侧：不再挡城门与回望视线，立在台地面上（旧位置半埋坡里）
+const cSignGrp = new THREE.Group();
 const cBoard = doubleSidedBoard(6.4, 3.2, cSignMat, '#4a3b28', '#e8c48a', 0.12);
-cBoard.position.set(0, 3.4, 9.5); castle.add(cBoard);
+cBoard.position.y = 3.4; cSignGrp.add(cBoard);
 for (const px of [-2.8, 2.8]) {
   const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2.2, 8), mat(0x5a3a1e));
-  post.position.set(px, 1.1, 9.5); castle.add(post);
+  post.position.set(px, 1.1, 0); cSignGrp.add(post);
 }
+cSignGrp.position.set(8.4, 4, 10.5); cSignGrp.rotation.y = 0.32; castle.add(cSignGrp);
 castle.position.set(0, 0, -78);
 scene.add(castle);
-EXTRA_BOXES.push({ x: 0, z: -78, hx: 15, hz: 11 });
+// 碰撞前缘收到门楼前 1.4 米（旧 hz=11 把整个前庭都封死，玩家只能隔坡看墙）
+EXTRA_BOXES.push({ x: 0, z: -78, hx: 15, hz: 7.5 });
+CIRCLES.push({ x: 5.9, z: -66.6, r: 0.25 }, { x: 11.0, z: -68.4, r: 0.25 }); // 城堡招牌柱
+
+/* ---- 城堡前庭（P2「到达」）：登台石阶 + 椭圆石台 + 旗杆 + 台地灯 ----
+   站在前庭回头：桥拱、车站、房子街、广场收成一张明信片。 */
+{
+  // 登台石阶：8 级石阶贴合坡面高度，宽 5.2，两侧石栏墙收边
+  const stepMat = new THREE.MeshLambertMaterial({ color: 0xb8a888, map: stoneTex });
+  for (let i = 0; i < 8; i++) {
+    const sz = -62.9 - i * 0.42;
+    const top = castleHillHeight(0, sz) + 0.07;
+    const step = new THREE.Mesh(new THREE.BoxGeometry(5.2, Math.max(0.24, top), 0.5), stepMat);
+    step.position.set(0, top / 2, sz); step.receiveShadow = true; step.castShadow = true; scene.add(step);
+  }
+  for (const side of [-1, 1]) { // 斜石栏：沿坡面角度的长石条 + 顶端石球
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.5, 4.6), stepMat);
+    rail.position.set(side * 2.85, 2.15, -64.35); rail.rotation.x = Math.atan2(4, 3.2);
+    rail.castShadow = true; scene.add(rail);
+    for (const [ry, rz] of [[0.55, -62.55], [4.55, -66.15]]) {
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), stepMat);
+      ball.position.set(side * 2.85, ry, rz); ball.castShadow = true; scene.add(ball);
+    }
+    CIRCLES.push({ x: side * 2.85, z: -64.35, r: 0.5 }); // 石栏中段碰撞（坡面两端靠高度差自然分隔）
+  }
+  // 前庭椭圆石台：石砌台身 + 石板面，压在台地顶上
+  const terrace = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 7.9, 0.55, 32),
+    new THREE.MeshLambertMaterial({ color: 0xa89a80, map: castleStoneTex }));
+  terrace.scale.z = 0.46; terrace.position.set(0, 3.82, -67.8);
+  terrace.receiveShadow = true; terrace.castShadow = true; scene.add(terrace);
+  const terraceTopTex = pathTex.clone(); terraceTopTex.repeat.set(5, 2.4); terraceTopTex.needsUpdate = true;
+  const terraceTop = new THREE.Mesh(new THREE.CircleGeometry(7.5, 32),
+    new THREE.MeshLambertMaterial({ color: 0xcbb27f, map: terraceTopTex }));
+  terraceTop.rotation.x = -Math.PI / 2; terraceTop.scale.y = 0.46;
+  terraceTop.position.set(0, 4.11, -67.8); terraceTop.receiveShadow = true; scene.add(terraceTop);
+  // 台地灯：石阶顶一对 + 前庭南缘一对，夜里标出「到达」的门槛
+  for (const [lx, lz] of [[-3.4, -65.9], [3.4, -65.9], [-6.4, -66.2], [6.4, -66.2]]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 2.1, 8), mat(0x2e2a26));
+    post.position.set(lx, 4.1 + 1.05, lz); post.castShadow = true; scene.add(post);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42),
+      new THREE.MeshBasicMaterial({ color: 0xffd76a }));
+    head.position.set(lx, 4.1 + 2.3, lz); scene.add(head);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.32, 4), mat(0x2e2a26));
+    cap.position.set(lx, 4.1 + 2.66, lz); cap.rotation.y = Math.PI / 4; scene.add(cap);
+    NORTH_GLOWS.push([lx, 4.1 + 2.3, lz, 3.0]);
+    CIRCLES.push({ x: lx, z: lz, r: 0.25 });
+  }
+}
 
 // ---- 高架桥 + 魔法列车（东西向，横在城堡前方） ----
 const VIA_Z = -60;
@@ -1264,19 +1334,92 @@ train.add(loco);
 });
 train.position.set(-60, 5.7, VIA_Z);
 scene.add(train);
-// ---- 桥边小站台 + 小雨棚（高架桥南侧地面，景观；站台加碰撞） ----
-const platform = new THREE.Mesh(new THREE.BoxGeometry(14, 0.8, 3), mat(0x8a8578));
-platform.position.set(0, 0.4, -53); platform.receiveShadow = true; scene.add(platform);
-EXTRA_BOXES.push({ x: 0, z: -53, hx: 7, hz: 1.5 });
-// 站台边缘黄色安全线
-const platLine = new THREE.Mesh(new THREE.BoxGeometry(14, 0.06, 0.3), mat(0xffd32a));
-platLine.position.set(0, 0.83, -54.2); scene.add(platLine);
+// ---- 魔法车站（P2：站台升级为车站，北上之路的门户）----
+// 旧站台整块横在中轴上是路障；现拆成左右两座月台，中间留 5 米门洞通道，
+// 雨棚横跨通道成门廊，站牌悬在门洞上方：穿过车站 = 进入城堡地界。
+function makeStationSign() {
+  const cv = document.createElement('canvas'); cv.width = 640; cv.height = 160;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#3a2c1c'; g.fillRect(0, 0, 640, 160);
+  g.strokeStyle = '#e8c48a'; g.lineWidth = 8; g.strokeRect(10, 10, 620, 140);
+  drawFancy(g, lang === 'zh' ? '魔法车站' : 'Magic Station', 320, 58, 560, 64, '#ffffff');
+  drawFancy(g, lang === 'zh' ? '北往城堡 · 南回广场' : 'Castle north · Plaza south', 320, 122, 560, 40, '#ffd32a');
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return tex;
+}
+function makeTimetableSign() {
+  const cv = document.createElement('canvas'); cv.width = 384; cv.height = 288;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#f3e9d2'; g.fillRect(0, 0, 384, 288);
+  g.strokeStyle = '#7a4a21'; g.lineWidth = 10; g.strokeRect(8, 8, 368, 272);
+  drawFancy(g, lang === 'zh' ? '列车时刻' : 'Timetable', 192, 52, 320, 52, '#7a4a21');
+  g.fillStyle = '#7a4a21'; g.fillRect(48, 92, 288, 4);
+  drawFancy(g, lang === 'zh' ? '魔法环线' : 'Magic Line', 192, 140, 320, 44, '#3a2c1c');
+  drawFancy(g, lang === 'zh' ? '全天运行 · 随到随看' : 'All day · Just watch', 192, 200, 330, 36, '#3a2c1c');
+  drawFancy(g, lang === 'zh' ? '城堡方向 ↑' : 'Castle ↑', 192, 250, 320, 36, '#a31616');
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return tex;
+}
+for (const side of [-1, 1]) {
+  const platform = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.8, 3), mat(0x8a8578));
+  platform.position.set(side * 5.3, 0.4, -53); platform.receiveShadow = true; platform.castShadow = true; scene.add(platform);
+  EXTRA_BOXES.push({ x: side * 5.3, z: -53, hx: 2.8, hz: 1.5 });
+  const platLine = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.06, 0.3), mat(0xffd32a));
+  platLine.position.set(side * 5.3, 0.83, -54.2); scene.add(platLine);
+  bench(side * 5.3, -52.7, Math.PI, 0.8); // 月台长椅面朝铁轨看列车
+}
 for (const px of [-4.5, 4.5]) for (const pz of [-54.2, -51.8]) {
   const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2.6, 8), mat(0x5a3a1e));
   post.position.set(px, 0.8 + 1.3, pz); scene.add(post);
 }
 const canopy = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.15, 3.4), mat(0x7a1f1f));
-canopy.position.set(0, 3.5, -53); canopy.rotation.x = 0.08; scene.add(canopy);
+canopy.position.set(0, 3.5, -53); canopy.rotation.x = 0.08; canopy.castShadow = true; scene.add(canopy);
+// 站牌悬在门洞上方（双面带字、反面空白同色，横幅标准一致）
+const stationSignMat = new THREE.MeshBasicMaterial({ map: makeStationSign() });
+signMats.push({ mat: stationSignMat, redraw: makeStationSign });
+const stationBoard = doubleSidedBoard(4.8, 1.2, stationSignMat, '#3a2c1c', '#e8c48a', 0.09);
+stationBoard.position.set(0, 2.82, -51.45); scene.add(stationBoard);
+for (const hx of [-1.9, 1.9]) {
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.5, 6), mat(0x2e2a26));
+  rod.position.set(hx, 3.62, -51.45); scene.add(rod);
+}
+// 时刻牌立在东月台南端，面朝来路
+const timetableMat = new THREE.MeshBasicMaterial({ map: makeTimetableSign() });
+signMats.push({ mat: timetableMat, redraw: makeTimetableSign });
+const timetable = doubleSidedBoard(1.5, 1.12, timetableMat, '#f3e9d2', '#7a4a21', 0.07);
+timetable.position.set(7.3, 1.85, -51.7); timetable.rotation.y = -0.18; scene.add(timetable);
+for (const px of [6.85, 7.75]) {
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.35, 6), mat(0x5a3a1e));
+  post.position.set(px, 0.68, -51.7); scene.add(post);
+}
+// 车站门洞灯：通道南口一对，夜里是北上之路的第一个光门
+for (const lx of [-2.9, 2.9]) {
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 2.5, 8), mat(0x2e2a26));
+  post.position.set(lx, 1.25, -51.1); post.castShadow = true; scene.add(post);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42),
+    new THREE.MeshBasicMaterial({ color: 0xffd76a }));
+  head.position.set(lx, 2.68, -51.1); scene.add(head);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.32, 4), mat(0x2e2a26));
+  cap.position.set(lx, 3.04, -51.1); cap.rotation.y = Math.PI / 4; scene.add(cap);
+  NORTH_GLOWS.push([lx, 2.68, -51.1, 3.2]);
+  CIRCLES.push({ x: lx, z: -51.1, r: 0.25 });
+}
+// 桥拱门洞灯串：中央拱环南面一圈暖灯珠 + 两侧垂幡，桥下从「横墙」变成「门洞」
+{
+  const bulbGeo = new THREE.SphereGeometry(0.11, 8, 8);
+  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffe9a8 });
+  for (let i = 0; i <= 12; i++) {
+    const a = Math.PI * (0.08 + 0.84 * i / 12);
+    const bulb = new THREE.Mesh(bulbGeo, bulbMat);
+    bulb.position.set(Math.cos(a) * 4.4, Math.sin(a) * 4.4, VIA_Z + 0.62);
+    scene.add(bulb);
+  }
+  NORTH_GLOWS.push([0, 4.3, VIA_Z + 0.9, 4.2]);
+  for (const [bx, col] of [[-3.55, 0xa31616], [3.55, 0x3a4a6b]]) {
+    const banner = new THREE.Mesh(new THREE.BoxGeometry(0.72, 1.7, 0.06), mat(col));
+    banner.position.set(bx, 3.35, VIA_Z + 2.32); banner.castShadow = true; scene.add(banner);
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.18, 0.07), mat(0xc9a227));
+    trim.position.set(bx, 2.62, VIA_Z + 2.32); scene.add(trim);
+  }
+}
 let trainDir = 1, trainX = -60;
 const smokeGeo = new THREE.SphereGeometry(0.55, 8, 8);
 const puffs = [];
@@ -1342,6 +1485,7 @@ function addGlow(parent, x, y, z, scale) {
   parent.add(sp); polish.glows.push(sp); return sp;
 }
 for (const [lx, lz] of LAMP_SPOTS) addGlow(scene, lx, 3.2, lz, 3.4); // 光晕与 LAMP_SPOTS 同源，不另抄坐标
+for (const [gx, gy, gz, gs] of NORTH_GLOWS) addGlow(scene, gx, gy, gz, gs); // 北上之路灯具光晕
 addGlow(loco, 3.65, 1.3, 0, 2.6); // 车头灯光晕
 
 /* ---- 夜间照明（基础设施，2026-12-18 Francis 定：出生点附近晚上太暗）----
@@ -1465,7 +1609,7 @@ for (const hx of [-20, 0, 20, 40]) {
 }
 
 // ---- 长椅 / 栅栏 / 灌木：广场与主路的生活气 ----
-function bench(x, z, ry) {
+function bench(x, z, ry, y) {
   const g = new THREE.Group();
   for (const sx of [-0.85, 0.85]) {
     const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.55, 0.62), mat(0x2e2a26));
@@ -1487,7 +1631,7 @@ function bench(x, z, ry) {
       new THREE.MeshLambertMaterial({ color: 0x8a6a42, map: woodTex }));
     back.position.set(0, 0.95 + i * 0.34, -0.36); back.rotation.x = -0.16; back.castShadow = true; g.add(back);
   }
-  g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
+  g.position.set(x, y || 0, z); g.rotation.y = ry; scene.add(g);
 }
 // 长椅位置（2026-12-18 Francis 真机反馈：椅子挡路、右侧与左侧对称）：
 // 广场两把原在广场铺装南缘 (±6.4,17.4)，东南把正处广场→工具屋路口的
@@ -1501,12 +1645,14 @@ const BENCH_SPOTS = [
   [34, 6, Math.PI / 1.6], // 湖边方向（目的地长椅，非广场对称组）
 ];
 for (const [bx, bz, bry] of BENCH_SPOTS) bench(bx, bz, bry);
+// 城堡前庭长椅：坐在台地上朝南回望房子街与广场（碰撞在下方基础设施段注册）
+bench(-3.6, -68.6, 0, 4.11); bench(3.6, -68.6, 0, 4.11);
 // 矮景观灯落点：由 ROADS 派生（斜路两侧交错、每 ~7.5 米一盏，路缘外 0.95），
 // 主大道手动交错（出生点→广场→道馆）；过滤口径：离广场中心 ≥13.8（不进花坛环）、
 // distToRoads ≥0.55、避长椅/高路灯。PATH_LIGHT_SPOTS 为唯一出处，碰撞共用。
 const PATH_LIGHT_SPOTS = [[4.9, 25], [-4.9, 17.5], [4.9, -3], [-4.9, -12.5]];
 ROADS.forEach((r, ri) => {
-  if (r.name === 'dojo') return;
+  if (r.name === 'dojo' || r.name === 'northA') return; // 横巷贴门面，靠门口灯笼照明
   const dx = r.x1 - r.x0, dz = r.z1 - r.z0, len = Math.hypot(dx, dz);
   const ux = dx / len, uz = dz / len, px = -uz, pz = ux;
   let side = ri % 2 ? 1 : -1;
@@ -1514,6 +1660,7 @@ ROADS.forEach((r, ri) => {
     const x = r.x0 + ux * d + px * side * (r.w / 2 + 0.95);
     const z = r.z0 + uz * d + pz * side * (r.w / 2 + 0.95);
     if (Math.hypot(x, z - 10) < 13.8 || distToRoads(x, z) < 0.55) continue;
+    if (z < -49) continue; // 车站/桥拱/台地已有专设灯具，矮灯不进月台与石阶区
     if (BENCH_SPOTS.some(([bx, bz]) => Math.hypot(x - bx, z - bz) < 2.4)) continue;
     if (LAMP_SPOTS.some(([lx, lz]) => Math.hypot(x - lx, z - lz) < 2.6)) continue;
     PATH_LIGHT_SPOTS.push([x, z]);
@@ -1534,6 +1681,51 @@ for (const [lx, lz] of PATH_LIGHT_SPOTS) {
   pool.rotation.x = -Math.PI / 2; pool.position.y = 0.09; g.add(pool);
   scene.add(g);
   addGlow(scene, lx, 0.95, lz, 1.9); // 光晕随 polish.glows 昼夜开关
+}
+
+/* ---- 城堡之路门框 + 指路牌（P2 视线引导）：大道东侧分叉口先立指路牌，
+   道馆与琴房之间的空隙入口立木门框——北上不再是「钻空子」，是一条有名字的路。 */
+function makeCastleRoadSign() {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#4a3b28'; g.fillRect(0, 0, 512, 128);
+  g.strokeStyle = '#e8c48a'; g.lineWidth = 7; g.strokeRect(9, 9, 494, 110);
+  drawFancy(g, lang === 'zh' ? '城堡之路' : 'Castle Road', 256, 46, 440, 56, '#ffffff');
+  drawFancy(g, lang === 'zh' ? 'Castle Road ↑' : '城堡之路 ↑', 256, 98, 440, 34, '#ffd32a');
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return tex;
+}
+function makeFingerSign() {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#5a3a1e'; g.fillRect(0, 0, 512, 256);
+  g.strokeStyle = '#e8c48a'; g.lineWidth = 8; g.strokeRect(10, 10, 492, 236);
+  drawFancy(g, lang === 'zh' ? '魔法城堡 →' : 'Magic Castle →', 256, 72, 450, 56, '#ffffff');
+  drawFancy(g, lang === 'zh' ? '魔法车站 →' : 'Magic Station →', 256, 150, 450, 48, '#ffd32a');
+  drawFancy(g, lang === 'zh' ? '↓ 广场' : '↓ Plaza', 256, 216, 450, 40, '#ffffff');
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return tex;
+}
+{
+  for (const px of [7.3, 12.7]) { // 门框双柱退在巷口两侧，不压路面
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 3.9, 8),
+      new THREE.MeshLambertMaterial({ color: 0x6b4423, map: woodTex }));
+    post.position.set(px, 1.95, -21); post.castShadow = true; scene.add(post);
+    CIRCLES.push({ x: px, z: -21, r: 0.28 });
+  }
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.34, 0.3),
+    new THREE.MeshLambertMaterial({ color: 0x6b4423, map: woodTex }));
+  beam.position.set(10, 3.95, -21); beam.castShadow = true; scene.add(beam);
+  const roadSignMat = new THREE.MeshBasicMaterial({ map: makeCastleRoadSign() });
+  signMats.push({ mat: roadSignMat, redraw: makeCastleRoadSign });
+  const roadBoard = doubleSidedBoard(3.6, 0.9, roadSignMat, '#4a3b28', '#e8c48a', 0.08);
+  roadBoard.position.set(10, 3.28, -21); scene.add(roadBoard);
+  // 指路牌：大道东缘、横巷口南侧，面朝大道来人
+  const fingerMat = new THREE.MeshBasicMaterial({ map: makeFingerSign() });
+  signMats.push({ mat: fingerMat, redraw: makeFingerSign });
+  const finger = doubleSidedBoard(2.3, 1.15, fingerMat, '#5a3a1e', '#e8c48a', 0.07);
+  finger.position.set(5.6, 1.85, -18.6); finger.rotation.y = 0.22; scene.add(finger);
+  const fPost = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 1.5, 8), mat(0x5a3a1e));
+  fPost.position.set(5.6, 0.75, -18.6); fPost.castShadow = true; scene.add(fPost);
+  CIRCLES.push({ x: 5.6, z: -18.6, r: 0.25 });
 }
 
 // 长椅石板垫：每把椅子脚下圆形石板，位置是设计好的落点不是随手摆
@@ -1574,6 +1766,7 @@ for (let k = 0; k < 8; k++) {
 // ---- 基础设施碰撞注册（与主题无关，8 种主题状态下完全一致）：
 // 长椅/路灯/围栏/树/石头/招牌柱/道馆灯笼柱，看得见的物件穿不过。
 for (const [bx, bz] of BENCH_SPOTS) CIRCLES.push({ x: bx, z: bz, r: 0.85 });
+CIRCLES.push({ x: -3.6, z: -68.6, r: 0.85 }, { x: 3.6, z: -68.6, r: 0.85 }); // 前庭长椅
 for (const [lx, lz] of LAMP_SPOTS) CIRCLES.push({ x: lx, z: lz, r: 0.3 });
 CIRCLES.push({ x: BONFIRE.x, z: BONFIRE.z, r: BONFIRE.r }); // 广场篝火（基础设施，主题无关）
 for (const [lx, lz] of PATH_LIGHT_SPOTS) CIRCLES.push({ x: lx, z: lz, r: 0.22 }); // 矮景观灯
@@ -1741,6 +1934,21 @@ for (const [bx, by, bz, col] of [[-7.4, 17.8, 5.2, 0xa31616], [7.4, 17.8, 5.2, 0
   flag.userData.base = flag.geometry.attributes.position.array.slice();
   flag.userData.ph = bx;
   castle.add(flag); polish.banners.push(flag);
+}
+
+// ---- 城堡前庭旗杆：台地南缘一对，旗面波浪与城堡旗同机制 ----
+for (const [fx, col] of [[-5.6, 0xa31616], [5.6, 0x3a4a6b]]) {
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 5.6, 8), mat(0x2e2a26));
+  pole.position.set(fx, 4.11 + 2.8, -66.4); pole.castShadow = true; scene.add(pole);
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), mat(0xc9a227));
+  ball.position.set(fx, 4.11 + 5.72, -66.4); scene.add(ball);
+  const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.95, 6, 1),
+    new THREE.MeshLambertMaterial({ color: col, side: THREE.DoubleSide }));
+  flag.position.set(fx + (fx < 0 ? 0.88 : -0.88), 4.11 + 5.05, -66.4);
+  flag.userData.base = flag.geometry.attributes.position.array.slice();
+  flag.userData.ph = fx * 1.7;
+  scene.add(flag); polish.banners.push(flag);
+  CIRCLES.push({ x: fx, z: -66.4, r: 0.28 });
 }
 
 // ---- 湖面涟漪环 + 小船浮动 ----
@@ -4639,7 +4847,13 @@ function loop(now) {
     if (support > feetY) feetY = Math.min(support, feetY + dt * 11);
     else feetY = Math.max(support, feetY - dt * (stairOn ? 11 : 7.5));
     player.y = EYE + feetY;
-  } else { feetY = 0; player.y = EYE; stairOn = false; stairArea = null; }
+  } else {
+    // 室外脚下高度：城堡台地坡面/前庭按 castleHillHeight 平滑跟随，其余平地为 0
+    const support = area === 'outside' ? castleHillHeight(player.x, player.z) : 0;
+    if (support > feetY) feetY = Math.min(support, feetY + dt * 11);
+    else feetY = Math.max(support, feetY - dt * 7.5);
+    player.y = EYE + feetY; stairOn = false; stairArea = null;
+  }
   camera.position.copy(player);
   camera.rotation.y = yaw; camera.rotation.x = pitch;
   // 互动点（门、电视、海报、琴凳、出口）
