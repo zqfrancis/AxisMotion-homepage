@@ -778,6 +778,7 @@ scene.add(plaza);
 // 门口端延长到门前台阶并加圆头；路面下垫一圈深色路肩，边缘收口自然；
 // 各层高度拉开（广场 .03 / 花坛 .045 / 路肩 .055 / 路面 .07 / 衔接盘 .075）防闪烁。
 // ROADS 供草丛/灌木/花坛/栅栏/树木避让共用，distToRoads 含衔接盘。
+const LAKE = { x: 58, z: 15, r: 18 }; // 东边湖面（唯一出处，路缘石/矮灯避水共用）
 const ROADS = [
   { name: 'game',  x0: -20, z0: -23.6, x1: -10,  z1: 4.5,  w: 4.6, apron: 3.0 },
   { name: 'dojo',  x0: 0,   z0: -23.5, x1: 0,    z1: 31,   w: 9,   apron: 0 },
@@ -790,6 +791,15 @@ const ROADS = [
   { name: 'northB', x0: 10, z0: -21, x1: 10, z1: -38, w: 4.6, apron: 0, y: 0.09 },
   { name: 'northC', x0: 10, z0: -38, x1: 0,  z1: -47, w: 4.6, apron: 0, y: 0.10 },
   { name: 'northD', x0: 0,  z0: -47, x1: 0,  z1: -59, w: 5.0, apron: 0, y: 0.11 },
+  // 东线湖畔小径（P4）：湖在出生点视野外、无路可去、码头走不到，
+  // 东边一半世界是摆设。小径从广场东口分出（东口立指路牌），先向东
+  // 穿过工具屋斜路（交叉口即路口），沿西北湖岸到观景台长椅（先看湖，
+  // 再下码头），最后斜向东南落到码头根的门框。三段 y 逐段抬高，
+  // 与广场/花坛/工具屋路各层错开防重叠闪烁；并入 ROADS 后草丛/
+  // 灌木/花坛/栅栏/矮灯避让自动跟随，节日装饰不压新路。
+  { name: 'lakeA', x0: 21,   z0: 5.2,  x1: 11.6, z1: 6.2,  w: 3.6, apron: 2.2, y: 0.09 },
+  { name: 'lakeB', x0: 30.5, z0: 6.8,  x1: 21,   z1: 5.2,  w: 3.4, apron: 0,   y: 0.095 },
+  { name: 'lakeC', x0: 35.2, z0: 13.8, x1: 30.5, z1: 6.8,  w: 3.4, apron: 0,   y: 0.10 },
 ];
 function distToRoads(x, z) {
   let best = 1e9;
@@ -826,13 +836,14 @@ for (const r of ROADS) {
   cap.receiveShadow = true; scene.add(cap);
   // 广场扇形衔接盘：斜路汇入广场处圆角过渡，压过花坛环/草皮与广场连成一片
   if (r.apron) {
+    const apY = r.y ? r.y + 0.005 : 0.075; // 湖畔小径衔接盘随路段抬高，与广场/斜路衔接盘错层
     const apSh = new THREE.Mesh(new THREE.CircleGeometry(r.apron + 0.4, 28), roadShoulderMat);
-    apSh.rotation.x = -Math.PI / 2; apSh.position.set(r.x1, 0.055, r.z1);
+    apSh.rotation.x = -Math.PI / 2; apSh.position.set(r.x1, apY - 0.02, r.z1);
     apSh.receiveShadow = true; scene.add(apSh);
     const apTex = pathTex.clone(); apTex.repeat.set(r.apron * 2 / 3, r.apron * 2 / 3); apTex.needsUpdate = true;
     const apron = new THREE.Mesh(new THREE.CircleGeometry(r.apron, 28),
       new THREE.MeshLambertMaterial({ color: 0xcbb27f, map: apTex }));
-    apron.rotation.x = -Math.PI / 2; apron.position.set(r.x1, 0.075, r.z1);
+    apron.rotation.x = -Math.PI / 2; apron.position.set(r.x1, apY, r.z1);
     apron.receiveShadow = true; scene.add(apron);
   }
   // 路缘石：退到路肩外沿（路宽/2+0.75），沿两侧每 ~3.6 米一颗；
@@ -844,6 +855,7 @@ for (const r of ROADS) {
       const sx = r.x0 + ux * d + px * side * (r.w / 2 + 0.75);
       const sz = r.z0 + uz * d + pz * side * (r.w / 2 + 0.75);
       if (Math.hypot(sx, sz - 10) < 13.2) continue; // 广场花坛环内不放
+      if (Math.hypot(sx - LAKE.x, sz - LAKE.z) < 20.2) continue; // 路缘石不落进湖里
       if (distToRoads(sx, sz) < 0.45) continue; // 不压其他路/衔接盘
       if (Math.abs(sx) < 8.6 && sz < -50.4 && sz > -63) continue; // 车站月台/石阶区不放路缘石
       const st = new THREE.Mesh(stoneGeo, roadEdgeMat);
@@ -1053,18 +1065,31 @@ for (let i = 0; i < 30; i++) {
 const EXTRA_BOXES = [];
 const CIRCLES = [];
 const NORTH_GLOWS = []; // 北上之路灯具光晕（车站/桥拱/台地），polish 段统一生成 sprite
+const LAKE_GLOWS = []; // 东线灯具光晕（码头门框/码头末端灯），polish 段统一生成 sprite
 
-// ---- 湖（东边） ----
-const LAKE = { x: 58, z: 15, r: 18 };
+// ---- 湖（东边）：第二目的地（P4）。动线四段：广场东口指路牌（发现）→
+// 湖畔小径（路线）→ 西北岸观景台长椅（先看湖全景）→ 码头门框（到达
+// 阈值）→ 可走的码头末端（船/睡莲/芦苇前景，湖面中景，对岸群山背景）。
 const rim = new THREE.Mesh(new THREE.CircleGeometry(LAKE.r + 1.5, 40), mat(0xd9c08a));
 rim.rotation.x = -Math.PI / 2; rim.position.set(LAKE.x, 0.04, LAKE.z); scene.add(rim);
-const water = new THREE.Mesh(new THREE.CircleGeometry(LAKE.r, 40),
-  // 黄昏湖面：更深的暮蓝（旧 0x2b6cb0 正午亮蓝）
-  new THREE.MeshLambertMaterial({ color: 0x4a6a9a, transparent: true, opacity: 0.92 }));
+const lakeWaterMat = new THREE.MeshLambertMaterial({ color: 0x4a6a9a, transparent: true, opacity: 0.92 });
+const water = new THREE.Mesh(new THREE.CircleGeometry(LAKE.r, 40), lakeWaterMat); // 黄昏湖面：更深的暮蓝
 water.rotation.x = -Math.PI / 2; water.position.set(LAKE.x, 0.09, LAKE.z); scene.add(water);
-CIRCLES.push(LAKE);
+// 湖面碰撞不再走 CIRCLES 整圆：码头走廊要能走进去（旧整圆把玩家挡在
+// 码头第 3 块板，10 块板 7 块是摆设）。collide 里湖面单独处理：
+// 不在码头上按整圆挡水，在码头上夹在板面范围内（两侧不掉水、末端止步）。
+const LAKE_DOCK = { x0: 36, x1: 48.6, z0: 13.7, z1: 16.3, top: 0.47 }; // 板面 x 36.5→47.3、宽 2.6、顶 y=0.47
+let dockOn = false; // 在码头板上（状态化同螺旋梯：只能从根部上板，水里不能侧爬中段）
+function onLakeDock(x, z) {
+  return x > LAKE_DOCK.x0 - 0.4 && x < LAKE_DOCK.x1 && z > LAKE_DOCK.z0 - 0.15 && z < LAKE_DOCK.z1 + 0.15;
+}
+function lakeDockHeight(x, z) { // 码头脚下高度：根部斜坡上板，板上恒高
+  if (!dockOn || !onLakeDock(x, z)) return 0;
+  return LAKE_DOCK.top * Math.max(0, Math.min(1, (x - LAKE_DOCK.x0) / 1.6));
+}
+const LAKE_LILIES = []; // 睡莲（updatePolish 驱动轻浮）
 
-// ---- 湖边：小码头 / 小木船 / 芦苇 / 石头（景观，不改湖面碰撞，码头水上部分不可行走） ----
+// ---- 湖边：小码头 / 小木船 / 芦苇 / 石头 ----
 const lakeDock = new THREE.Group();
 for (let i = 0; i < 10; i++) {
   const plank = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.18, 2.6), mat(i % 2 ? 0x8a6a42 : 0x7d5f38));
@@ -1079,6 +1104,98 @@ for (const pz of [13.8, 16.2]) {
   moor.position.set(48.2, 0.55, pz); lakeDock.add(moor);
 }
 scene.add(lakeDock);
+// 码头末端系船桩碰撞（板上夹持范围之外再挡一层，末端不穿桩）
+for (const pz of [13.8, 16.2]) CIRCLES.push({ x: 48.2, z: pz, r: 0.18 });
+// 码头末端灯：挂在北侧系船桩上，夜里是东线的目的地信标（观景台/小径上看得见）
+{
+  const lampPost = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.0, 6), mat(0x5a3a1e));
+  lampPost.position.set(48.2, 1.35, 13.8); scene.add(lampPost);
+  const lampHead = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.36, 0.3),
+    new THREE.MeshBasicMaterial({ color: 0xffd76a }));
+  lampHead.position.set(48.2, 1.95, 13.8); scene.add(lampHead);
+  const lampCap = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.22, 4), mat(0x2e2a26));
+  lampCap.position.set(48.2, 2.24, 13.8); lampCap.rotation.y = Math.PI / 4; scene.add(lampCap);
+  LAKE_GLOWS.push([48.2, 1.95, 13.8, 2.6]);
+}
+// 码头门框：小径落到码头根处立木门框 + 悬牌 + 一对门灯——「到达湖边」
+// 有个阈值，和城堡之路门框同一语言；双柱退在码头两侧，不压板面与小径。
+function makeLakeGateSign() {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#4a3b28'; g.fillRect(0, 0, 512, 128);
+  g.strokeStyle = '#e8c48a'; g.lineWidth = 7; g.strokeRect(9, 9, 494, 110);
+  drawFancy(g, lang === 'zh' ? '湖畔码头' : 'Lake Dock', 256, 46, 440, 56, '#ffffff');
+  drawFancy(g, lang === 'zh' ? 'Lake Dock' : '湖畔码头', 256, 98, 440, 34, '#ffd32a');
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return tex;
+}
+{
+  for (const pz of [12.9, 17.1]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 3.6, 8),
+      new THREE.MeshLambertMaterial({ color: 0x6b4423, map: woodTex }));
+    post.position.set(37.0, 1.8, pz); post.castShadow = true; scene.add(post);
+    CIRCLES.push({ x: 37.0, z: pz, r: 0.28 });
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 0.28),
+      new THREE.MeshBasicMaterial({ color: 0xffd76a }));
+    lamp.position.set(37.0, 2.95, pz + (pz < 15 ? 0.42 : -0.42)); scene.add(lamp);
+    LAKE_GLOWS.push([37.0, 2.95, pz + (pz < 15 ? 0.42 : -0.42), 2.2]);
+  }
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.34, 5.0),
+    new THREE.MeshLambertMaterial({ color: 0x6b4423, map: woodTex }));
+  beam.position.set(37.0, 3.65, 15); beam.castShadow = true; scene.add(beam);
+  const gateSignMat = new THREE.MeshBasicMaterial({ map: makeLakeGateSign() });
+  signMats.push({ mat: gateSignMat, redraw: makeLakeGateSign });
+  const gateBoard = doubleSidedBoard(3.2, 0.8, gateSignMat, '#4a3b28', '#e8c48a', 0.08);
+  gateBoard.position.set(37.0, 3.0, 15); gateBoard.rotation.y = -Math.PI / 2; scene.add(gateBoard);
+}
+// 广场东口指路牌：湖在出生点视野外，先在广场东口告诉玩家东边有湖、
+// 路从这里走（与城堡之路指路牌同一语言）。牌面朝广场来人（西南）。
+function makeLakeFingerSign() {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#5a3a1e'; g.fillRect(0, 0, 512, 256);
+  g.strokeStyle = '#e8c48a'; g.lineWidth = 8; g.strokeRect(10, 10, 492, 236);
+  drawFancy(g, lang === 'zh' ? '湖畔码头 →' : 'Lake Dock →', 256, 72, 450, 56, '#ffffff');
+  drawFancy(g, lang === 'zh' ? '魔法城堡 ↑' : 'Magic Castle ↑', 256, 150, 450, 48, '#ffd32a');
+  drawFancy(g, lang === 'zh' ? '← 广场' : '← Plaza', 256, 216, 450, 40, '#ffffff');
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return tex;
+}
+{
+  const fingerMat = new THREE.MeshBasicMaterial({ map: makeLakeFingerSign() });
+  signMats.push({ mat: fingerMat, redraw: makeLakeFingerSign });
+  const finger = doubleSidedBoard(2.3, 1.15, fingerMat, '#5a3a1e', '#e8c48a', 0.07);
+  finger.position.set(13.2, 1.85, 3.9); finger.rotation.y = -0.93; scene.add(finger);
+  const fPost = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 1.5, 8), mat(0x5a3a1e));
+  fPost.position.set(13.2, 0.75, 3.9); fPost.castShadow = true; scene.add(fPost);
+  CIRCLES.push({ x: 13.2, z: 3.9, r: 0.25 });
+}
+// 西北岸观景台：石台与小径 lakeC 相连成一个观景湾，长椅（BENCH_SPOTS
+// 湖边把）坐在台上朝东南——画面里依次是码头、木船、睡莲、湖面、对岸群山。
+{
+  const terrace = new THREE.Mesh(new THREE.CircleGeometry(3.4, 28),
+    new THREE.MeshLambertMaterial({ color: 0xd9c08a, map: stoneTex }));
+  terrace.rotation.x = -Math.PI / 2; terrace.position.set(34.2, 0.06, 7.8);
+  terrace.receiveShadow = true; scene.add(terrace);
+  const terraceRim = new THREE.Mesh(new THREE.RingGeometry(3.4, 3.75, 28), roadShoulderMat);
+  terraceRim.rotation.x = -Math.PI / 2; terraceRim.position.set(34.2, 0.05, 7.8);
+  terraceRim.receiveShadow = true; scene.add(terraceRim);
+}
+// 睡莲：码头南北水面与船边成簇，观景台/码头上都是前景；避开板面与船身。
+for (const [lx, lz, lr, flower] of [
+  [43.5, 10.6, 0.55, 1], [45.2, 9.4, 0.42, 0], [44.1, 12.1, 0.38, 0], [47.6, 11.2, 0.5, 1],
+  [51.5, 10.8, 0.6, 0], [53.2, 12.6, 0.44, 1], [43.8, 20.4, 0.5, 0], [45.6, 22.0, 0.4, 1],
+  [47.2, 20.9, 0.36, 0], [52.8, 21.8, 0.55, 1], [55.0, 19.6, 0.42, 0], [49.8, 24.6, 0.48, 0],
+]) {
+  const pad = new THREE.Mesh(new THREE.CircleGeometry(lr, 9),
+    new THREE.MeshLambertMaterial({ color: 0x3d8b45, side: THREE.DoubleSide }));
+  pad.rotation.x = -Math.PI / 2; pad.rotation.z = lx * 1.7 + lz;
+  pad.position.set(lx, 0.13, lz); pad.userData.ph = lx * 0.9 + lz * 1.3;
+  scene.add(pad); LAKE_LILIES.push(pad);
+  if (flower) {
+    const bloom = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.3, 7), mat(0xff8fab));
+    bloom.position.set(lx + lr * 0.4, 0.3, lz); bloom.userData.ph = pad.userData.ph;
+    scene.add(bloom); LAKE_LILIES.push(bloom);
+  }
+}
 // 小木船：尖头船身（挤出造型）+ 船舱底板 + 横座 + 船舷条 + 两侧船桨，系在码头末端南侧水面
 const lakeBoat = new THREE.Group();
 const boatShape = new THREE.Shape();
@@ -1109,8 +1226,10 @@ for (const s of [-1, 1]) {
   blade.position.set(0.3, 0.58, s * 2.45); lakeBoat.add(blade);
 }
 lakeBoat.position.set(50, 0, 19); lakeBoat.rotation.y = -0.3; scene.add(lakeBoat);
-// 芦苇：8 簇沿湖岸分布（避开西岸码头正前方），每簇 5 株 + 1 根褐色穗头
-const reedClusters = [[-150, 19.5], [-110, 20], [-60, 19.5], [-10, 20.5], [35, 19.5], [85, 20], [130, 19.5], [155, 20.5]];
+// 芦苇：8 簇沿湖岸分布（避开西岸码头正前方），每簇 5 株 + 1 根褐色穗头；
+// 另加码头根南北两簇框住门框与板面，观景台朝湖看时是左右前景。
+const reedClusters = [[-150, 19.5], [-110, 20], [-60, 19.5], [-10, 20.5], [35, 19.5], [85, 20], [130, 19.5], [155, 20.5],
+  [168, 20.1], [-168, 20.1]];
 for (const [deg, rr] of reedClusters) {
   const a = deg * Math.PI / 180;
   const rx = LAKE.x + Math.cos(a) * rr, rz = LAKE.z + Math.sin(a) * rr;
@@ -1486,6 +1605,7 @@ function addGlow(parent, x, y, z, scale) {
 }
 for (const [lx, lz] of LAMP_SPOTS) addGlow(scene, lx, 3.2, lz, 3.4); // 光晕与 LAMP_SPOTS 同源，不另抄坐标
 for (const [gx, gy, gz, gs] of NORTH_GLOWS) addGlow(scene, gx, gy, gz, gs); // 北上之路灯具光晕
+for (const [gx, gy, gz, gs] of LAKE_GLOWS) addGlow(scene, gx, gy, gz, gs); // 东线灯具光晕（码头门框/末端灯）
 addGlow(loco, 3.65, 1.3, 0, 2.6); // 车头灯光晕
 
 /* ---- 夜间照明（基础设施，2026-12-18 Francis 定：出生点附近晚上太暗）----
@@ -1642,7 +1762,7 @@ const BENCH_SPOTS = [
   [6.8, 22.6, -2.64], [-6.8, 22.6, 2.64], // 广场南休憩台，镜像对称，朝广场中心
   [6.8, -6, -Math.PI / 2], [-6.8, -6, Math.PI / 2], // 大道成对，朝大道
   [6.8, -14, -Math.PI / 2], [-6.8, -14, Math.PI / 2],
-  [34, 6, Math.PI / 1.6], // 湖边方向（目的地长椅，非广场对称组）
+  [35.2, 7.4, 1.02], // 湖边观景台（西北岸石台上朝东南：码头/木船/睡莲/湖面/对岸群山同框）
 ];
 for (const [bx, bz, bry] of BENCH_SPOTS) bench(bx, bz, bry);
 // 城堡前庭长椅：坐在台地上朝南回望房子街与广场（碰撞在下方基础设施段注册）
@@ -1650,7 +1770,8 @@ bench(-3.6, -68.6, 0, 4.11); bench(3.6, -68.6, 0, 4.11);
 // 矮景观灯落点：由 ROADS 派生（斜路两侧交错、每 ~7.5 米一盏，路缘外 0.95），
 // 主大道手动交错（出生点→广场→道馆）；过滤口径：离广场中心 ≥13.8（不进花坛环）、
 // distToRoads ≥0.55、避长椅/高路灯。PATH_LIGHT_SPOTS 为唯一出处，碰撞共用。
-const PATH_LIGHT_SPOTS = [[4.9, 25], [-4.9, 17.5], [4.9, -3], [-4.9, -12.5]];
+const PATH_LIGHT_SPOTS = [[4.9, 25], [-4.9, 17.5], [4.9, -3], [-4.9, -12.5],
+  [29.9, 10.7]]; // 湖畔小径 lakeC 段太短派生不到，手动补一盏（观景台西南、路缘外）
 ROADS.forEach((r, ri) => {
   if (r.name === 'dojo' || r.name === 'northA') return; // 横巷贴门面，靠门口灯笼照明
   const dx = r.x1 - r.x0, dz = r.z1 - r.z0, len = Math.hypot(dx, dz);
@@ -1660,6 +1781,7 @@ ROADS.forEach((r, ri) => {
     const x = r.x0 + ux * d + px * side * (r.w / 2 + 0.95);
     const z = r.z0 + uz * d + pz * side * (r.w / 2 + 0.95);
     if (Math.hypot(x, z - 10) < 13.8 || distToRoads(x, z) < 0.55) continue;
+    if (Math.hypot(x - LAKE.x, z - LAKE.z) < 20.5) continue; // 矮灯不落进湖里（湖畔小径靠门框/末端灯收尾）
     if (z < -49) continue; // 车站/桥拱/台地已有专设灯具，矮灯不进月台与石阶区
     if (BENCH_SPOTS.some(([bx, bz]) => Math.hypot(x - bx, z - bz) < 2.4)) continue;
     if (LAMP_SPOTS.some(([lx, lz]) => Math.hypot(x - lx, z - lz) < 2.6)) continue;
@@ -2065,6 +2187,11 @@ function updatePolish(dt, nowMs) {
   lakeBoat.position.y = Math.sin(t * 1.15) * 0.07;
   lakeBoat.rotation.z = Math.sin(t * 0.9) * 0.035;
   lakeBoat.rotation.x = Math.cos(t * 0.75) * 0.025;
+  // 湖水呼吸 + 睡莲轻浮：水面不再是一块蓝色煎饼（涟漪环在上方同段）
+  lakeWaterMat.opacity = 0.9 + Math.sin(t * 0.55) * 0.035;
+  for (const lily of LAKE_LILIES)
+    lily.position.y = (lily.geometry.type === 'ConeGeometry' ? 0.3 : 0.13) +
+      Math.sin(t * 1.3 + lily.userData.ph) * 0.025;
   // 萤火虫
   fireflyMat.opacity = Math.max(0, (1 - d) * 0.9 + tw * 0.45 - 0.12) * (area === 'outside' ? 1 : 0);
   if (fireflyMat.opacity > 0.02) {
@@ -3959,7 +4086,7 @@ buildBirthday('aaron', 'Aaron', '#2563eb', 0xff6b35,
   holBunny(g, 7.6, 0, 9.2, 1.7);
   holBunny(g, -7.6, 0, 9.2, 1.25);
   // 草地藏彩蛋（全部避开四条路，原有 4 个落在路面上）+ 胡萝卜 + 春花
-  const eggSpots = [[-6, 2], [6.8, 1.8], [-11.5, -9.5], [11.5, -10.5], [-6.8, -18], [7.2, -20], [-16, 14], [17, 13.5], [7.6, -12.5], [-9, -14]];
+  const eggSpots = [[-6, 2], [6.8, 1.8], [-11.5, -9.5], [11.5, -10.5], [-6.8, -18], [7.2, -16.8], [-16, 14], [17, 13.5], [7.6, -12.5], [-9, -14]];
   eggSpots.forEach(([ex, ez], i) => holEgg(g, ex, 0, ez, eggCols[i % 5], 1.15));
   for (const hx of HOL_HOUSE_X) {
     holEgg(g, hx - 5.6, 0, -23.2, eggCols[hx % 5 < 0 ? 1 : hx % 5], 1.3); // 门前蛋退到屋角外
@@ -4117,7 +4244,7 @@ for (const p of HOL_EXTRA_OUT) CIRCLES.push({ x: p.x, z: p.z, r: p.r, hol: p.key
 for (const k of ['abigail', 'aaron'])
   for (const ax of [-5.6, 5.6]) CIRCLES.push({ x: ax, z: 3.0, r: 0.45, hol: k }); // 气球拱脚
 CIRCLES.push({ x: 7.6, z: 9.2, r: 0.85, hol: 'easter' }, { x: -7.6, z: 9.2, r: 0.65, hol: 'easter' });
-for (const [ex, ez] of [[-6, 2], [6.8, 1.8], [-11.5, -9.5], [11.5, -10.5], [-6.8, -18], [7.2, -20], [-16, 14], [17, 13.5], [7.6, -12.5], [-9, -14]])
+for (const [ex, ez] of [[-6, 2], [6.8, 1.8], [-11.5, -9.5], [11.5, -10.5], [-6.8, -18], [7.2, -16.8], [-16, 14], [17, 13.5], [7.6, -12.5], [-9, -14]])
   CIRCLES.push({ x: ex, z: ez, r: 0.35, hol: 'easter' });
 CIRCLES.push({ x: 7.6, z: 9.2, r: 1.85, hol: 'thanksgiving' }, { x: -7.6, z: 9.2, r: 1.5, hol: 'thanksgiving' });
 CIRCLES.push({ x: 7.6, z: 9.2, r: 1.25, hol: 'halloween' }, { x: -7.6, z: 9.2, r: 0.85, hol: 'halloween' });
@@ -4754,6 +4881,23 @@ function collide(p) {
       else { p.x = c.x + dx / d * (c.r + 0.6); p.z = c.z + dz / d * (c.r + 0.6); }
     }
   }
+  // 湖面与码头（P4）：不在码头上按湖整圆挡水；在码头上夹在板面内——
+  // 两侧有板缘不掉水，末端止步系船桩前，根部可自由上下板回小径。
+  // 上板只认根部入口区（x<40.8，水边以内），涉水到中段侧面爬不上来；
+  // 传送/进屋后位置远离码头自动清状态，不把人夹回板面范围。
+  if (dockOn && (p.x < 34 || p.x > 50 || p.z < 11 || p.z > 19)) dockOn = false;
+  if (!dockOn && onLakeDock(p.x, p.z) && p.x < 40.8) dockOn = true;
+  if (dockOn && p.x < LAKE_DOCK.x0 - 0.6) dockOn = false; // 从根部西退下板
+  if (dockOn) {
+    p.z = Math.max(LAKE_DOCK.z0 + 0.4, Math.min(LAKE_DOCK.z1 - 0.4, p.z));
+    p.x = Math.min(p.x, LAKE_DOCK.x1 - 0.75);
+  } else {
+    const dx = p.x - LAKE.x, dz = p.z - LAKE.z, d = Math.hypot(dx, dz);
+    if (d < LAKE.r + 0.6 && d > 0.001) {
+      p.x = LAKE.x + dx / d * (LAKE.r + 0.6);
+      p.z = LAKE.z + dz / d * (LAKE.r + 0.6);
+    }
+  }
   p.x = Math.max(-95, Math.min(95, p.x));
   p.z = Math.max(-95, Math.min(95, p.z));
 }
@@ -4848,8 +4992,10 @@ function loop(now) {
     else feetY = Math.max(support, feetY - dt * (stairOn ? 11 : 7.5));
     player.y = EYE + feetY;
   } else {
-    // 室外脚下高度：城堡台地坡面/前庭按 castleHillHeight 平滑跟随，其余平地为 0
-    const support = area === 'outside' ? castleHillHeight(player.x, player.z) : 0;
+    // 室外脚下高度：城堡台地坡面/前庭按 castleHillHeight、湖畔码头按
+    // lakeDockHeight 平滑跟随，其余平地为 0
+    const support = area === 'outside'
+      ? Math.max(castleHillHeight(player.x, player.z), lakeDockHeight(player.x, player.z)) : 0;
     if (support > feetY) feetY = Math.min(support, feetY + dt * 11);
     else feetY = Math.max(support, feetY - dt * 7.5);
     player.y = EYE + feetY; stairOn = false; stairArea = null;
