@@ -1922,6 +1922,169 @@ for (let i = 0; i < 7; i++) {
   addBush(-bx, bz, r, col, -rot);
 }
 
+/* ---- 中景与南侧（P5）：让世界像一个地方 ----
+   场景问题：房子街（z=-28）与车站/高架桥之间 30 多米是裸草地，
+   从城堡前庭回望只有两条布景带；出生点身后（南侧）转身是虚空；
+   西侧没有世界边缘，30 棵随机树是散点不是林子。广场中心锚点
+   已有篝火，本次给它补一圈石环+树桩座位，让它从「一堆火」变成
+   「能围坐的广场心脏」。手法一组：①篝火围坐环（中心锚点）；
+   ②房子街与车站之间左右两座花园房（椭圆花坛+果树+长椅+踏石
+   小径，东园把原有大树收成中心树），北上之路从两园之间穿过，
+   回望时中景有层次；③西侧成片小树林作世界边缘；④南侧凉亭
+   回望点+背景树行，出生点转身有目的地，站在亭里朝北是广场
+   篝火→房子街→城堡的纵深。全部基础设施层，主题只许避让。 */
+const GARDEN_AVOID = [[-16, -44, 7.8], [24, -44, 7.8], [0, 50, 5.4]]; // 草丛野花避让（scatterOK 共用）
+const hash01 = n => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+// ① 篝火围坐环：石环铺装 + 六个树桩座位（南北中轴留口，大道通行不挡）
+{
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.95, 3.15, 36),
+    new THREE.MeshLambertMaterial({ color: 0xcbb27f, map: stoneTex }));
+  ring.rotation.x = -Math.PI / 2; ring.position.set(BONFIRE.x, 0.045, BONFIRE.z);
+  ring.receiveShadow = true; scene.add(ring);
+  for (let i = 0; i < 6; i++) {
+    const a = i / 6 * Math.PI * 2;
+    const sx = BONFIRE.x + Math.cos(a) * 2.62, sz = BONFIRE.z + Math.sin(a) * 2.62;
+    const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.4, 0.46, 10),
+      new THREE.MeshLambertMaterial({ color: 0x7a4a21, map: woodTex }));
+    stump.position.set(sx, 0.23, sz); stump.castShadow = true; scene.add(stump);
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.05, 10), mat(0xd9b98a));
+    top.position.set(sx, 0.48, sz); scene.add(top);
+    CIRCLES.push({ x: sx, z: sz, r: 0.36 });
+  }
+}
+// 果树：矮干+圆冠+果点，和松树剪影分开，花园房的标志
+function fruitTree(x, z, fruitCol, seedOff) {
+  const g = new THREE.Group();
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.34, 1.9, 7),
+    new THREE.MeshLambertMaterial({ color: 0x6b4423, map: woodTex }));
+  trunk.position.y = 0.95; trunk.castShadow = true; g.add(trunk);
+  const greens = [0x3d8b45, 0x35793a, 0x4a9a4f];
+  [[0, 3.1, 0, 1.85], [-1.05, 2.55, 0.4, 1.25], [1.05, 2.6, -0.35, 1.3], [0.2, 2.45, 0.95, 1.1]]
+    .forEach(([ox, oy, oz, r], i) => {
+      const c = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1),
+        new THREE.MeshLambertMaterial({ color: greens[i % 3], flatShading: true }));
+      c.position.set(ox, oy, oz); c.scale.y = 0.82; c.castShadow = true; g.add(c);
+    });
+  for (let i = 0; i < 16; i++) {
+    const a = hash01(seedOff + i * 3) * Math.PI * 2, e = hash01(seedOff + i * 3 + 1) * 1.1 - 0.25;
+    const f = new THREE.Mesh(new THREE.SphereGeometry(0.13, 7, 6), mat(fruitCol));
+    f.position.set(Math.cos(a) * 1.95 * Math.cos(e), 3.05 + Math.sin(e) * 1.5, Math.sin(a) * 1.95 * Math.cos(e));
+    g.add(f);
+  }
+  g.position.set(x, 0, z); scene.add(g);
+  CIRCLES.push({ x, z, r: 0.5 });
+}
+// 踏石小径：两点之间交错落石，不铺整条路，花园/凉亭的轻引导
+function stonePath(x0, z0, x1, z1, n, bow) {
+  const dx = x1 - x0, dz = z1 - z0, dl = Math.hypot(dx, dz), px = -dz / dl, pz = dx / dl;
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, off = Math.sin(t * Math.PI) * (bow || 0) + (i % 2 ? 0.32 : -0.32);
+    const st = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.66, 0.1, 9),
+      new THREE.MeshLambertMaterial({ color: i % 2 ? 0xd9c08a : 0xcbb27f, map: stoneTex }));
+    st.position.set(x0 + dx * t + px * off, 0.05, z0 + dz * t + pz * off);
+    st.rotation.y = hash01(i * 7 + x0) * 3; st.receiveShadow = true; scene.add(st);
+  }
+}
+// ② 两座花园房：椭圆花坛（土圈+石边+花丛）+ 果树 + 朝南长椅
+const GARDEN_BEDS = [[-16, -44], [24, -44]];
+GARDEN_BEDS.forEach(([cx, cz], bi) => {
+  const soil = new THREE.Mesh(new THREE.CircleGeometry(1, 40), mat(0x5a4630));
+  soil.rotation.x = -Math.PI / 2; soil.scale.set(7.2, 4.4, 1);
+  soil.position.set(cx, 0.04, cz); soil.receiveShadow = true; scene.add(soil);
+  const inner = new THREE.Mesh(new THREE.CircleGeometry(1, 40), mat(0x6b543a));
+  inner.rotation.x = -Math.PI / 2; inner.scale.set(6.4, 3.7, 1);
+  inner.position.set(cx, 0.055, cz); inner.receiveShadow = true; scene.add(inner);
+  for (let i = 0; i < 30; i++) { // 石边收口
+    const a = i / 30 * Math.PI * 2;
+    const st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.2, 0), roadEdgeMat);
+    st.position.set(cx + Math.cos(a) * 7.2, 0.1, cz + Math.sin(a) * 4.4);
+    st.scale.y = 0.6; st.rotation.y = a * 2.7; scene.add(st);
+  }
+  for (let i = 0; i < 52; i++) { // 花丛：确定性散布，成簇成色块
+    const a = hash01(bi * 500 + i * 3) * Math.PI * 2;
+    const rr = 0.25 + hash01(bi * 500 + i * 3 + 1) * 0.68;
+    const fx = cx + Math.cos(a) * 6.3 * rr, fz = cz + Math.sin(a) * 3.6 * rr;
+    const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.24, 7, 6), mat(0x3d8b45));
+    leaf.position.set(fx, 0.2, fz); leaf.scale.y = 0.65; scene.add(leaf);
+    const bloom = new THREE.Mesh(new THREE.SphereGeometry(0.14, 7, 6),
+      mat(FLOWER_COLS[(i + bi * 2) % FLOWER_COLS.length]));
+    bloom.position.set(fx, 0.42, fz); scene.add(bloom);
+  }
+  addBush(cx - 6.6, cz + 3.4, 0.95, 0x2e7d32, bi * 1.7);
+  addBush(cx + 6.6, cz + 3.4, 0.95, 0x35793a, bi * 2.3);
+  addBush(cx - 6.6, cz - 3.4, 0.85, 0x2a6e3e, bi * 0.9);
+  addBush(cx + 6.6, cz - 3.4, 0.85, 0x3d8b45, bi * 3.1);
+  // 长椅在花坛北缘朝南：坐着看花、房子街和广场篝火
+  const pad = new THREE.Mesh(new THREE.CircleGeometry(1.6, 24), benchPadMat);
+  pad.rotation.x = -Math.PI / 2; pad.position.set(cx, 0.04, cz - 5.6);
+  pad.receiveShadow = true; scene.add(pad);
+  bench(cx, cz - 5.6, 0);
+  CIRCLES.push({ x: cx, z: cz - 5.6, r: 0.85 });
+});
+fruitTree(-20.5, -46.8, 0xe0342b, 11); // 西园红果
+fruitTree(-11.8, -41.2, 0xffd32a, 47); // 西园黄果
+fruitTree(28.6, -47.2, 0xff8c42, 83);  // 东园橙果（原有大树 20.4,-45.8 为中心树）
+fruitTree(27.2, -40.6, 0xe0342b, 119);
+stonePath(-10, -33.6, -14.2, -39.6, 5, 0.8);  // 游戏屋/道馆间隙 → 西园
+stonePath(13.4, -44, 16.8, -44, 3, 0);        // 北上之路 → 东园
+// ③ 西侧小树林 + ④ 南侧背景树行：成片成行，不再随机撒环
+// （与原有随机树保持 ≥5 米，太近自动跳过；碰撞同步注册）
+for (const [tx, tz] of [[-40, -36], [-47, -41], [-42, -48], [-51, -50], [-37, -53], [-55, -43],
+    [-26, 48], [-17, 54], [17, 54], [26, 48], [-11, 60], [11, 60]]) {
+  if (TREE_SPOTS.some(([ox, oz]) => Math.hypot(tx - ox, tz - oz) < 5)) continue;
+  if (distToRoads(tx, tz) < 4.2) continue;
+  tree(tx, tz); TREE_SPOTS.push([tx, tz]);
+  CIRCLES.push({ x: tx, z: tz, r: 0.55 });
+}
+// ④ 南侧凉亭回望点（0,50）：出生点转身有目的地；北口敞开，
+// 亭内长椅朝北——广场篝火、房子街、城堡一条纵深。原有大树
+// (0.4,41.8) 在踏石小径旁作门前树，小径绕它西侧过。
+const GAZEBO = { x: 0, z: 50 };
+{
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(4.5, 36),
+    new THREE.MeshLambertMaterial({ color: 0xd9c08a, map: stoneTex }));
+  disc.rotation.x = -Math.PI / 2; disc.position.set(GAZEBO.x, 0.05, GAZEBO.z);
+  disc.receiveShadow = true; scene.add(disc);
+  const rimRing = new THREE.Mesh(new THREE.RingGeometry(4.5, 4.95, 36), roadShoulderMat);
+  rimRing.rotation.x = -Math.PI / 2; rimRing.position.set(GAZEBO.x, 0.04, GAZEBO.z);
+  rimRing.receiveShadow = true; scene.add(rimRing);
+  const posts = [];
+  for (const deg of [-170, -110, -50, 50, 110, 170]) { // 北口（朝广场）留空
+    const a = deg * Math.PI / 180;
+    const px = GAZEBO.x + Math.sin(a) * 3.4, pz = GAZEBO.z - Math.cos(a) * 3.4;
+    posts.push([px, pz]);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 2.9, 8), trimWoodMat);
+    post.position.set(px, 1.45, pz); post.castShadow = true; scene.add(post);
+    CIRCLES.push({ x: px, z: pz, r: 0.22 });
+  }
+  for (let i = 0; i < posts.length; i++) { // 栏杆连相邻柱，北口一段不连
+    const [ax, az] = posts[i], [bx, bz] = posts[(i + 1) % posts.length];
+    if (Math.abs(ax - bx) > 4) continue; // 跨北口的长边跳过
+    const len = Math.hypot(bx - ax, bz - az);
+    for (const ry of [0.55, 0.95]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.09, 0.07), trimWoodMat);
+      rail.position.set((ax + bx) / 2, ry, (az + bz) / 2);
+      rail.rotation.y = Math.atan2(-(bz - az), bx - ax); scene.add(rail);
+    }
+  }
+  const eave = new THREE.Mesh(new THREE.CylinderGeometry(3.75, 3.75, 0.2, 6), trimWoodMat);
+  eave.position.set(GAZEBO.x, 2.95, GAZEBO.z); eave.rotation.y = Math.PI / 6;
+  eave.castShadow = true; scene.add(eave);
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(4.7, 2.3, 6),
+    new THREE.MeshLambertMaterial({ color: 0x8a3b2e, map: shingleTex, flatShading: true }));
+  roof.position.set(GAZEBO.x, 4.2, GAZEBO.z); roof.rotation.y = Math.PI / 6;
+  roof.castShadow = true; scene.add(roof);
+  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), mat(0xc9a227));
+  finial.position.set(GAZEBO.x, 5.5, GAZEBO.z); scene.add(finial);
+  const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.44, 0.34), lampGlow);
+  lantern.position.set(GAZEBO.x, 2.45, GAZEBO.z); scene.add(lantern);
+  addGlow(scene, GAZEBO.x, 2.45, GAZEBO.z, 2.4);
+  bench(GAZEBO.x, GAZEBO.z + 1.7, Math.PI); // 朝北回望
+  CIRCLES.push({ x: GAZEBO.x, z: GAZEBO.z + 1.7, r: 0.85 });
+}
+stonePath(0, 33.2, -1.1, 40.6, 5, 0.4);   // 大道南端 → 门前树西侧
+stonePath(-1.1, 43.2, 0, 45.8, 2, 0.2);  // 绕过门前树 → 凉亭北口
+
 // ---- 草丛 + 野花：实例化撒布（避开广场/路/房子/湖/城堡/桥） ----
 function scatterOK(x, z) {
   if (Math.hypot(x, z - 10) < 13.6) return false;
@@ -1931,6 +2094,7 @@ function scatterOK(x, z) {
   if (Math.hypot(x - LAKE.x, z - LAKE.z) < 21.5) return false;
   if (Math.abs(x) < 21 && z < -60) return false;
   if (Math.abs(z + 60) < 5.5 && Math.abs(x) < 78) return false;
+  if (GARDEN_AVOID.some(([gx, gz, gr]) => Math.hypot(x - gx, z - gz) < gr)) return false; // 不长进花坛/凉亭
   return true;
 }
 {
