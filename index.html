@@ -178,6 +178,16 @@
   /* 电影暗角：只压画面四角，不挡 UI（pointer-events none，z 在 HUD 之下） */
   #vignette { position: fixed; inset: 0; z-index: 4; pointer-events: none;
     background: radial-gradient(ellipse 125% 95% at 50% 45%, rgba(8,10,24,0) 62%, rgba(8,10,24,.26) 100%); }
+  /* 推门过渡：暖黑场淡入淡出 + 门名题字（进出门像换一个世界，不再瞬移跳切） */
+  #doorFade { position: fixed; inset: 0; z-index: 30; pointer-events: none;
+    background: radial-gradient(ellipse 90% 80% at 50% 45%, #17100a 0%, #070503 78%);
+    opacity: 0; transition: opacity .18s ease-in;
+    display: flex; align-items: center; justify-content: center; }
+  #doorFade.on { opacity: 1; }
+  #doorFade.out { transition: opacity .28s ease-out; }
+  #doorFadeName { font-size: 26px; font-weight: 800; letter-spacing: 6px; color: #f3e3c0;
+    text-shadow: 0 2px 14px rgba(0,0,0,.8); opacity: 0; transition: opacity .18s ease; }
+  #doorFade.on #doorFadeName { opacity: .92; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -188,6 +198,7 @@
 <body>
 <canvas id="scene"></canvas>
 <div id="vignette"></div>
+<div id="doorFade"><div id="doorFadeName"></div></div>
 
 <div id="hud">
   <div id="title">AxisMotion 世界<small id="subtitle"></small></div>
@@ -2396,20 +2407,48 @@ const ROOMS = {
   tool: { cx: 680, cz: 0, hw: 10.2, hd: 7.2, boxes: [{ x: 680, z: -5.5, hx: 2.3, hz: 0.9, y: 0 }, { x: 680, z: -7.2, hx: 3.5, hz: 1.0, y: 5.2 }, { x: 680, z: 0.5, hx: 2.8, hz: 1.4, y: 5.2 }] },
 };
 const HOUSE_X = { game: -20, dojo: 0, piano: 20, tool: 40 };
-function enterRoom(kind) {
-  area = kind;
-  const r = ROOMS[kind];
-  player.set(r.cx, EYE, r.cz + 5); feetY = 0;
-  yaw = 0; pitch = 0; teleportGrace = 1.2;
-  roomLight.intensity = 20 + (1 - envCur.day) * 52 + envCur.twilight * 14;
+/* 推门过渡（体验收尾）：暖黑场 180ms 暗下 -> 黑场里传送 -> 280ms 亮起，
+   门名题字在黑场里浮现作方位确认；过渡期间锁移动与互动，连按 E 不叠触发。
+   室外有台阶/门框/门灯、室内有玄关地垫/门槛（buildRoom），阈值两边都成立，
+   进出才像「走进去」而不是「跳过去」。instant 仅供 #game-house 深链直达。 */
+let doorTransition = false;
+const doorFadeEl = document.getElementById('doorFade');
+const doorFadeNameEl = document.getElementById('doorFadeName');
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function doorTransit(nameZh, nameEn, apply, instant) {
+  if (doorTransition) return;
+  if (instant || reduceMotion) { apply(); return; }
+  doorTransition = true;
   hidePrompt();
+  doorFadeNameEl.textContent = lang === 'zh' ? nameZh : nameEn;
+  doorFadeEl.classList.remove('out');
+  doorFadeEl.classList.add('on');
+  setTimeout(() => {
+    apply(); // 黑场里换世界：坐标/朝向/区域都在这一刻切换
+    doorFadeEl.classList.add('out');
+    doorFadeEl.classList.remove('on');
+    setTimeout(() => { doorTransition = false; }, 290);
+  }, 190);
+}
+function enterRoom(kind, instant) {
+  const h = HOUSES.find(x => x.kind === kind);
+  doorTransit(h ? h.zh : kind, h ? h.en : kind, () => {
+    area = kind;
+    const r = ROOMS[kind];
+    player.set(r.cx, EYE, r.cz + 5); feetY = 0;
+    yaw = 0; pitch = 0; teleportGrace = 1.2;
+    roomLight.intensity = 20 + (1 - envCur.day) * 52 + envCur.twilight * 14;
+    hidePrompt();
+  }, instant);
 }
 function exitRoom() {
   const kind = area;
-  area = 'outside';
-  player.set(HOUSE_X[kind], EYE, -17); feetY = 0;
-  yaw = Math.PI; pitch = 0; teleportGrace = 1.2;
-  hidePrompt();
+  doorTransit('AxisMotion 广场', 'AxisMotion Plaza', () => {
+    area = 'outside';
+    player.set(HOUSE_X[kind], EYE, -17); feetY = 0;
+    yaw = Math.PI; pitch = 0; teleportGrace = 1.2; // 出门朝南：广场/篝火/大道同框
+    hidePrompt();
+  });
 }
 function interactables() {
   if (area === 'outside') {
@@ -2479,6 +2518,27 @@ function buildRoom(cx, cz, w, d, floorC, wallC, wins, roomH) {
   ceil.position.set(cx, h + 0.1, cz); scene.add(ceil);
   const door = new THREE.Mesh(new THREE.BoxGeometry(2, 3, 0.2), mat(0x3a2c1c));
   door.position.set(cx, 1.5, cz + d / 2 - 0.25); scene.add(door);
+  // 玄关阈值（推门过渡的室内一侧，四屋统一）：内门框 + 把手 + 黄铜门槛条 +
+  // 暖红织纹地垫。出生点在地垫北缘、出口互动点在地垫上，进门低头先踩到垫子，
+  // 出门转身先看到门框——阈值在空间里成立，淡入淡出才有落点。
+  // 地垫纯地面层（顶面 y<=0.055）不加碰撞，不挡海报/窗户/电梯/楼梯。
+  const frameMat = mat(0x5a3a1e);
+  for (const dx of [-1.08, 1.08]) {
+    const jamb = new THREE.Mesh(new THREE.BoxGeometry(0.24, 3.15, 0.14), frameMat);
+    jamb.position.set(cx + dx, 1.575, cz + d / 2 - 0.42); scene.add(jamb);
+  }
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.26, 0.14), frameMat);
+  lintel.position.set(cx, 3.18, cz + d / 2 - 0.42); scene.add(lintel);
+  const knobIn = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), mat(0xc9a227));
+  knobIn.position.set(cx + 0.72, 1.45, cz + d / 2 - 0.42); scene.add(knobIn);
+  const sill = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.05, 0.3), mat(0xc9a227));
+  sill.position.set(cx, 0.025, cz + d / 2 - 0.55); scene.add(sill);
+  const matBase = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.04, 2.2), mat(0x6e2a2a));
+  matBase.position.set(cx, 0.02, cz + d / 2 - 1.7); matBase.receiveShadow = true; scene.add(matBase);
+  const matInner = new THREE.Mesh(new THREE.BoxGeometry(2.72, 0.045, 1.72), mat(0x8f4030));
+  matInner.position.set(cx, 0.028, cz + d / 2 - 1.7); matInner.receiveShadow = true; scene.add(matInner);
+  const matCore = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.05, 0.9), mat(0xd9b380));
+  matCore.position.set(cx, 0.03, cz + d / 2 - 1.7); scene.add(matCore);
 }
 function makeTVTexture(titleZh, titleEn, items) {
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 288;
@@ -5082,6 +5142,7 @@ function loop(now) {
   if (keys['KeyD'] || keys['ArrowRight']) fx += 1;
   fx += joyVec.x; fz += joyVec.y;
   if (elevRide) { fx = 0; fz = 0; } // 乘电梯时站稳，门开合+传送由 updateElevator 驱动
+  if (doorTransition) { fx = 0; fz = 0; } // 推门黑场里站稳，不带着速度穿门
   if (document.getElementById('holidayPanel').classList.contains('show')) { fx = 0; fz = 0; } // 选主题时暂停移动
   const len = Math.hypot(fx, fz);
   if (len > 0) {
@@ -5169,7 +5230,7 @@ function loop(now) {
   // 互动点（门、电视、海报、琴凳、出口）
   if (teleportGrace > 0) teleportGrace -= dt;
   currentAct = null;
-  if (teleportGrace <= 0) {
+  if (teleportGrace <= 0 && !doorTransition) {
     let best = 1e9;
     for (const it of interactables()) {
       if (it.y !== undefined && Math.abs(feetY - it.y) > 2.4) continue;
@@ -5349,7 +5410,7 @@ applyLang();
 if (location.hash === '#game-house') {
   started = true;
   document.getElementById('startOverlay').classList.add('hidden');
-  enterRoom('game');
+  enterRoom('game', true); // 深链直达不走推门过渡，面板立即打开
   player.z = 3.8;
   openGamePanel();
 }
