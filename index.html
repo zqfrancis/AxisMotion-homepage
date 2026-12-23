@@ -71,7 +71,7 @@
     display: none; align-items: center; gap: 12px;
     background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.35);
     border-radius: 14px; padding: 12px 16px; font-size: 16px; font-weight: 700;
-    white-space: nowrap;
+    white-space: nowrap; z-index: 7;
   }
   #prompt.show { display: flex; }
   #btnEnter {
@@ -185,6 +185,17 @@
     display: flex; align-items: center; justify-content: center; }
   #doorFade.on { opacity: 1; }
   #doorFade.out { transition: opacity .28s ease-out; }
+  /* 小地图（寻路确认层）：北朝上，木牌配色与广场指路牌同一套
+     （深棕底 #5a3a1e / 金边 #e8c48a / 白字+金字），点按放大/收起 */
+  #minimap {
+    position: fixed; right: 14px; bottom: 14px; z-index: 6;
+    width: 132px; padding: 5px; border-radius: 12px; cursor: pointer;
+    background: rgba(74,59,40,.88); border: 2px solid #e8c48a;
+    box-shadow: 0 4px 16px rgba(0,0,0,.45); pointer-events: auto;
+  }
+  #minimap.big { width: min(74vw, 330px); }
+  #minimapCanvas { display: block; width: 100%; height: auto; border-radius: 7px; }
+  @media (max-width: 560px) { #minimap { width: 112px; right: 10px; bottom: 10px; } }
   #doorFadeName { font-size: 26px; font-weight: 800; letter-spacing: 6px; color: #f3e3c0;
     text-shadow: 0 2px 14px rgba(0,0,0,.8); opacity: 0; transition: opacity .18s ease; }
   #doorFade.on #doorFadeName { opacity: .92; }
@@ -210,6 +221,7 @@
 </div>
 
 <div id="joy"><div id="joyKnob"></div></div>
+<div id="minimap"><canvas id="minimapCanvas" width="264" height="330"></canvas></div>
 
 <div id="envPanel">
   <div id="weatherBadge">…</div>
@@ -1165,9 +1177,14 @@ function makeLakeFingerSign() {
   const g = cv.getContext('2d');
   g.fillStyle = '#5a3a1e'; g.fillRect(0, 0, 512, 256);
   g.strokeStyle = '#e8c48a'; g.lineWidth = 8; g.strokeRect(10, 10, 492, 236);
-  drawFancy(g, lang === 'zh' ? '湖畔码头 →' : 'Lake Dock →', 256, 72, 450, 56, '#ffffff');
-  drawFancy(g, lang === 'zh' ? '魔法城堡 ↑' : 'Magic Castle ↑', 256, 150, 450, 48, '#ffd32a');
-  drawFancy(g, lang === 'zh' ? '← 广场' : '← Plaza', 256, 216, 450, 40, '#ffffff');
+  // 每行一个目的地色点，与小地图 POI 同色（湖蓝/城堡金/广场橙）
+  for (const [dy, dc] of [[72, '#6ec1ff'], [150, '#ffd32a'], [216, '#ffb36b']]) {
+    g.fillStyle = dc; g.beginPath(); g.arc(54, dy, 10, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#e8c48a'; g.lineWidth = 3; g.stroke();
+  }
+  drawFancy(g, lang === 'zh' ? '湖畔码头 →' : 'Lake Dock →', 276, 72, 400, 56, '#ffffff');
+  drawFancy(g, lang === 'zh' ? '魔法城堡 ↑' : 'Magic Castle ↑', 276, 150, 400, 48, '#ffd32a');
+  drawFancy(g, lang === 'zh' ? '← 广场' : '← Plaza', 276, 216, 400, 40, '#ffffff');
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return tex;
 }
 {
@@ -1832,9 +1849,14 @@ function makeFingerSign() {
   const g = cv.getContext('2d');
   g.fillStyle = '#5a3a1e'; g.fillRect(0, 0, 512, 256);
   g.strokeStyle = '#e8c48a'; g.lineWidth = 8; g.strokeRect(10, 10, 492, 236);
-  drawFancy(g, lang === 'zh' ? '魔法城堡 →' : 'Magic Castle →', 256, 72, 450, 56, '#ffffff');
-  drawFancy(g, lang === 'zh' ? '魔法车站 →' : 'Magic Station →', 256, 150, 450, 48, '#ffd32a');
-  drawFancy(g, lang === 'zh' ? '↓ 广场' : '↓ Plaza', 256, 216, 450, 40, '#ffffff');
+  // 每行一个目的地色点，与小地图 POI 同色（城堡金/车站白/广场橙）
+  for (const [dy, dc] of [[72, '#ffd32a'], [150, '#ffffff'], [216, '#ffb36b']]) {
+    g.fillStyle = dc; g.beginPath(); g.arc(54, dy, 10, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#e8c48a'; g.lineWidth = 3; g.stroke();
+  }
+  drawFancy(g, lang === 'zh' ? '魔法城堡 →' : 'Magic Castle →', 276, 72, 400, 56, '#ffffff');
+  drawFancy(g, lang === 'zh' ? '魔法车站 →' : 'Magic Station →', 276, 150, 400, 48, '#ffd32a');
+  drawFancy(g, lang === 'zh' ? '↓ 广场' : '↓ Plaza', 276, 216, 400, 40, '#ffffff');
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return tex;
 }
 {
@@ -5126,6 +5148,164 @@ function collide(p) {
   p.z = Math.max(-95, Math.min(95, p.z));
 }
 
+
+/* ============ 小地图：最后才做的寻路层（动线修好后才画地图）============
+   北朝上固定图，右下角；木牌配色与两块广场指路牌同一套（深棕底/金边/
+   白字+金字，目的地色点同色）。路网直接读 ROADS、房子读 HOUSES——
+   基础设施挪位地图自动跟随，不另抄坐标。主题层不触碰，8 种主题状态
+   下完全一致。点按放大/收起；室内时玩家钉在所在房子上。 */
+const MAP_B = { x0: -36, x1: 80, z0: -88, z1: 57 }; // 覆盖城堡→凉亭、游戏屋→湖东岸
+const MAP_ROOF = { game: '#4da3ff', dojo: '#a31616', piano: '#9a86c8', tool: '#2a9d8f' };
+const MAP_POIS = [
+  { x: 0, z: -78, zh: '魔法城堡', en: 'Castle', c: '#ffd32a' },
+  { x: 0, z: -53, zh: '魔法车站', en: 'Station', c: '#ffffff' },
+  { x: 42, z: 15, zh: '湖畔码头', en: 'Lake Dock', c: '#6ec1ff' },
+  { x: 0, z: 10, zh: '广场', en: 'Plaza', c: '#ffb36b' },
+  { x: 0, z: 50, zh: '凉亭', en: 'Gazebo', c: '#c8e6c9' },
+];
+const minimapEl = document.getElementById('minimap');
+const minimapCv = document.getElementById('minimapCanvas');
+const minimapStatic = document.createElement('canvas');
+let minimapLast = 0;
+function mapXY(x, z, W, H) {
+  return [(x - MAP_B.x0) / (MAP_B.x1 - MAP_B.x0) * W,
+          (z - MAP_B.z0) / (MAP_B.z1 - MAP_B.z0) * H];
+}
+function drawMinimapStatic() {
+  const W = minimapCv.width, H = minimapCv.height;
+  minimapStatic.width = W; minimapStatic.height = H;
+  const g = minimapStatic.getContext('2d');
+  const sx = W / (MAP_B.x1 - MAP_B.x0);
+  g.fillStyle = '#3d5a34'; g.fillRect(0, 0, W, H); // 草地底（压暗，不抢路与标记）
+  // 湖 + 码头
+  let [lx, ly] = mapXY(LAKE.x, LAKE.z, W, H);
+  g.fillStyle = 'rgba(43,108,176,.92)';
+  g.beginPath(); g.arc(lx, ly, LAKE.r * sx, 0, Math.PI * 2); g.fill();
+  const [dkx, dky] = mapXY(36, 15, W, H);
+  g.fillStyle = '#a97c50'; g.fillRect(dkx, dky - 1.3 * sx, 12.6 * sx, 2.6 * sx);
+  // 高架桥横带（北上之路从桥拱穿过）
+  const [, bry] = mapXY(0, -60, W, H);
+  g.strokeStyle = 'rgba(154,138,106,.85)'; g.lineWidth = Math.max(2, 2.2 * sx);
+  g.beginPath(); g.moveTo(0, bry); g.lineTo(W, bry); g.stroke();
+  // 广场圆 + 篝火
+  const [plx, ply] = mapXY(0, 10, W, H);
+  g.fillStyle = '#d9c08a';
+  g.beginPath(); g.arc(plx, ply, 11 * sx, 0, Math.PI * 2); g.fill();
+  // 路网：直接读 ROADS（含北上四段/湖畔三段/衔接盘）
+  g.strokeStyle = '#e3cb96'; g.lineCap = 'round';
+  for (const r of ROADS) {
+    const [ax, ay] = mapXY(r.x0, r.z0, W, H), [bx, by] = mapXY(r.x1, r.z1, W, H);
+    g.lineWidth = Math.max(1.6, r.w * sx);
+    g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke();
+    if (r.apron) { g.fillStyle = '#e3cb96'; g.beginPath(); g.arc(bx, by, r.apron * sx, 0, Math.PI * 2); g.fill(); }
+  }
+  g.fillStyle = '#ff8c3a';
+  g.beginPath(); g.arc(plx, ply, Math.max(2, 1.4 * sx), 0, Math.PI * 2); g.fill();
+  // 指路牌位置（与牌面色点呼应：金点=这里有牌）
+  for (const [fx, fz] of [[5.6, -18.6], [13.2, 3.9]]) {
+    const [px, py] = mapXY(fx, fz, W, H);
+    g.fillStyle = '#ffd32a'; g.strokeStyle = '#5a3a1e'; g.lineWidth = 1;
+    g.beginPath(); g.arc(px, py, Math.max(2, 1.1 * sx), 0, Math.PI * 2); g.fill(); g.stroke();
+  }
+  const label = (x, z, zh, en, color, dy) => {
+    const [px, py] = mapXY(x, z, W, H);
+    g.font = '700 ' + Math.max(9, W * 0.042) + 'px ' + (lang === 'zh' ? FONT_KAI : FONT_SCRIPT);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 3; g.strokeStyle = 'rgba(40,26,12,.85)';
+    const t = lang === 'zh' ? zh : en;
+    g.strokeText(t, px, py + (dy || 0)); g.fillStyle = color; g.fillText(t, px, py + (dy || 0));
+  };
+  // 四间房：屋顶色方块 + 短名（道馆屋顶近黑，地图用门色红才认得出）
+  for (const h of HOUSES) {
+    const [hx, hy] = mapXY(h.x, h.z, W, H), hs = Math.max(7, 8.5 * sx);
+    g.fillStyle = MAP_ROOF[h.kind] || '#fff';
+    g.strokeStyle = '#e8c48a'; g.lineWidth = 1.4;
+    g.beginPath(); g.rect(hx - hs / 2, hy - hs / 2, hs, hs); g.fill(); g.stroke();
+    label(h.x, h.z, h.zh, h.en.replace(' House', '').replace(' Room', ''), '#ffffff', hs / 2 + W * 0.032);
+  }
+  // 城堡：金色塔形标记；车站：白牌；凉亭：绿环
+  const [cax, cay] = mapXY(0, -78, W, H), cs = Math.max(8, 10 * sx);
+  g.fillStyle = '#ffd32a'; g.strokeStyle = '#5a3a1e'; g.lineWidth = 1.2;
+  g.beginPath();
+  g.moveTo(cax - cs / 2, cay + cs / 2); g.lineTo(cax - cs / 2, cay - cs / 6);
+  g.lineTo(cax, cay - cs / 2); g.lineTo(cax + cs / 2, cay - cs / 6);
+  g.lineTo(cax + cs / 2, cay + cs / 2); g.closePath(); g.fill(); g.stroke();
+  label(0, -78, '魔法城堡', 'Castle', '#ffd32a', cs / 2 + W * 0.034);
+  const [stx, sty] = mapXY(0, -53, W, H);
+  g.fillStyle = '#ffffff'; g.strokeStyle = '#5a3a1e';
+  g.beginPath(); g.rect(stx - 4.5 * sx, sty - 1.6 * sx, 9 * sx, 3.2 * sx); g.fill(); g.stroke();
+  label(9.5, -53, '车站', 'Station', '#ffffff', 0);
+  const [gzx, gzy] = mapXY(0, 50, W, H);
+  g.strokeStyle = '#c8e6c9'; g.lineWidth = 2;
+  g.beginPath(); g.arc(gzx, gzy, Math.max(4, 4.2 * sx), 0, Math.PI * 2); g.stroke();
+  label(0, 50, '凉亭', 'Gazebo', '#c8e6c9', Math.max(4, 4.2 * sx) + W * 0.032);
+  label(LAKE.x, LAKE.z, '湖', 'Lake', '#cfe9ff', 0);
+  label(-8.5, 10, '广场', 'Plaza', '#ffb36b', 0);
+  // 指北针
+  g.fillStyle = '#ffd32a'; g.strokeStyle = '#5a3a1e'; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(W - 13, 6); g.lineTo(W - 8, 18); g.lineTo(W - 18, 18); g.closePath(); g.fill(); g.stroke();
+  g.font = '800 11px sans-serif'; g.textAlign = 'center';
+  g.fillStyle = '#ffffff'; g.fillText('N', W - 13, 28);
+}
+function fitMinimap() {
+  const w = Math.round(minimapEl.clientWidth - 10);
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  minimapCv.width = Math.max(160, Math.round(w * dpr));
+  minimapCv.height = Math.round(minimapCv.width * (MAP_B.z1 - MAP_B.z0) / (MAP_B.x1 - MAP_B.x0));
+  drawMinimapStatic();
+  minimapLast = 0;
+}
+function updateMinimap(now) {
+  if (now - minimapLast < 100) return; // 10fps 足够确认方位，省电
+  minimapLast = now;
+  if (!document.getElementById('startOverlay').classList.contains('hidden')) return;
+  const W = minimapCv.width, H = minimapCv.height;
+  const g = minimapCv.getContext('2d');
+  g.drawImage(minimapStatic, 0, 0);
+  const sx = W / (MAP_B.x1 - MAP_B.x0);
+  const inside = area !== 'outside';
+  const px0 = inside ? HOUSE_X[area] : player.x;
+  const pz0 = inside ? -28 : player.z;
+  const [px, py] = mapXY(px0, pz0, W, H);
+  if (inside) { // 室内：呼吸圈钉住所在房子，不画朝向箭头（室内朝向与世界无关）
+    const rr = (5.5 + Math.sin(now / 320) * 1.2) * sx;
+    g.strokeStyle = '#ffffff'; g.lineWidth = 2.4;
+    g.beginPath(); g.arc(px, py, Math.max(8, rr), 0, Math.PI * 2); g.stroke();
+  } else { // 玩家箭头：北朝上，箭头指向面朝方向
+    const a = Math.atan2(-Math.cos(yaw), -Math.sin(yaw));
+    const L = Math.max(9, 4.6 * sx);
+    g.save(); g.translate(px, py); g.rotate(a);
+    g.fillStyle = '#ffffff'; g.strokeStyle = '#3a2410'; g.lineWidth = 1.6;
+    g.beginPath();
+    g.moveTo(L, 0); g.lineTo(-L * 0.65, L * 0.55); g.lineTo(-L * 0.3, 0); g.lineTo(-L * 0.65, -L * 0.55);
+    g.closePath(); g.fill(); g.stroke(); g.restore();
+  }
+  // 底栏：室内报房名，室外报最近目的地（确认用，不导航）
+  let strip;
+  if (inside) {
+    const h = HOUSES.find(x => x.kind === area);
+    strip = (lang === 'zh' ? '室内 · ' : 'Inside · ') + (h ? (lang === 'zh' ? h.zh : h.en) : area);
+  } else {
+    let best = null, bd = 1e9;
+    for (const p of MAP_POIS.concat(HOUSES.map(h => ({ x: h.x, z: h.z, zh: h.zh, en: h.en })))) {
+      const d = Math.hypot(player.x - p.x, player.z - p.z);
+      if (d < bd) { bd = d; best = p; }
+    }
+    strip = (lang === 'zh' ? '最近 · ' : 'Near · ') + (lang === 'zh' ? best.zh : best.en) + ' ' + Math.round(bd) + 'm';
+  }
+  g.fillStyle = 'rgba(58,36,16,.88)'; g.fillRect(0, H - W * 0.085, W, W * 0.085);
+  g.font = '700 ' + Math.max(10, W * 0.046) + 'px ' + (lang === 'zh' ? FONT_KAI : FONT_SCRIPT);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ffd32a';
+  g.fillText(strip, W / 2, H - W * 0.0425);
+}
+minimapEl.addEventListener('pointerdown', e => {
+  e.stopPropagation();
+  minimapEl.classList.toggle('big');
+  requestAnimationFrame(fitMinimap);
+});
+addEventListener('resize', fitMinimap);
+fitMinimap();
+
 const promptEl = document.getElementById('prompt');
 const promptText = document.getElementById('promptText');
 const btnEnterEl = document.getElementById('btnEnter');
@@ -5249,6 +5429,7 @@ function loop(now) {
   try { updateEnvironment(dt, now); } catch (e) { if (!loopErrLogged) { loopErrLogged = true; console.error(e); } }
   try { updatePolish(dt, now); } catch (e) { if (!loopErrLogged) { loopErrLogged = true; console.error(e); } }
   try { updateHoliday(dt, now); } catch (e) { if (!loopErrLogged) { loopErrLogged = true; console.error(e); } }
+  try { updateMinimap(now); } catch (e) { if (!loopErrLogged) { loopErrLogged = true; console.error(e); } }
   renderer.render(scene, camera);
 }
 requestAnimationFrame(loop);
@@ -5281,6 +5462,7 @@ function applyLang() {
   document.getElementById('btnModeNight').textContent = t.modeNight;
   renderWeatherBadge();
   renderHolidayBadge();
+  drawMinimapStatic(); minimapLast = 0; // 小地图标签随语言重绘
   const list = document.getElementById('menuList');
   list.innerHTML = '';
   for (const a of APPS) {
