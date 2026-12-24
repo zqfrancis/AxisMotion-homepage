@@ -1429,6 +1429,82 @@ CIRCLES.push({ x: 5.9, z: -66.6, r: 0.25 }, { x: 11.0, z: -68.4, r: 0.25 }); // 
   }
 }
 
+/* ---- 城堡前庭回望点（forecourt-telescope）：拍照点钉死明信片构图 ----
+   前庭能站、能坐、能回望，但「站哪看」一直靠玩家自己找。望远镜放在
+   石阶顶东侧、偏离中轴 1.55 米：登台动线中轴完全留空（到达不被挡），
+   脚印石板在镜筒正后方（北侧），站上去朝南依次是桥拱、车站、房子街、
+   广场篝火——前景是黄铜镜筒，纵深四层。纯景观，不加互动弹窗。
+   避让：台地灯 (3.4,-65.9) 距 2.04、石栏球 (2.85,-66.15) 距 1.43、
+   前庭长椅 (3.6,-68.6) 距 2.76、旗杆 (5.6,-66.4) 距 4.06。 */
+{
+  const TX = 1.55, TZ = -66.75, TY = 4.11; // 台地顶面高
+  const brass = new THREE.MeshLambertMaterial({ color: 0xc9a227 });
+  const brassDark = new THREE.MeshLambertMaterial({ color: 0x8a6d2f });
+  const iron = mat(0x2e2a26);
+  // 石砌圆座 + 黄铜嵌环：落点是设计好的，不是随手摆的
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.98, 0.14, 24),
+    new THREE.MeshLambertMaterial({ color: 0xa89a80, map: castleStoneTex }));
+  plinth.position.set(TX, TY + 0.07, TZ); plinth.receiveShadow = true; plinth.castShadow = true; scene.add(plinth);
+  const inlay = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.03, 8, 32), brass);
+  inlay.rotation.x = Math.PI / 2; inlay.position.set(TX, TY + 0.145, TZ); scene.add(inlay);
+  // 三脚架：一脚朝南（镜筒下方）、两脚朝东北/西北，北侧留给站立的人
+  const headY = TY + 1.28;
+  for (const a of [0, 2.18, -2.18]) {
+    const fx = TX + Math.sin(a) * 0.58, fz = TZ + Math.cos(a) * 0.58;
+    const from = new THREE.Vector3(TX, headY, TZ), to = new THREE.Vector3(fx, TY + 0.14, fz);
+    const dir = to.clone().sub(from), len = dir.length();
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, len, 8), iron);
+    leg.position.copy(from).add(to).multiplyScalar(0.5);
+    leg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    leg.castShadow = true; scene.add(leg);
+    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.05, 10), brassDark);
+    foot.position.set(fx, TY + 0.16, fz); scene.add(foot);
+  }
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), iron);
+  head.position.set(TX, headY, TZ); head.castShadow = true; scene.add(head);
+  // 镜筒组：本地 +Y 经 rotation.x 转向正南并微俯（对准下方广场），
+  // 本地 -Z 为筒身上方。目镜在北端，正对脚印石板上站立者的眼睛下方。
+  const tube = new THREE.Group();
+  tube.position.set(TX, TY + 1.42, TZ); tube.rotation.x = Math.PI / 2 + 0.07;
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.15, 1.45, 16), brass);
+  barrel.castShadow = true; tube.add(barrel);
+  const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.21, 0.28, 16), brassDark);
+  bell.position.y = 0.85; bell.castShadow = true; tube.add(bell);
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.23, 20),
+    new THREE.MeshBasicMaterial({ color: 0xbfe3ff }));
+  lens.rotation.x = -Math.PI / 2; lens.position.y = 0.995; tube.add(lens);
+  const eyepiece = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 0.32, 10), iron);
+  eyepiece.position.y = -0.86; tube.add(eyepiece);
+  for (const ry of [0.55, -0.45]) { // 筒身装饰环
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(ry > 0 ? 0.2 : 0.165, 0.035, 8, 20), brassDark);
+    ring.rotation.x = Math.PI / 2; ring.position.y = ry; tube.add(ring);
+  }
+  const finder = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.7, 8), brassDark);
+  finder.position.set(0, 0.18, -0.27); tube.add(finder); // 筒身上方小寻星镜
+  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.035, 8, 18), brassDark);
+  wheel.rotation.y = Math.PI / 2; wheel.position.set(0.3, -0.12, 0); tube.add(wheel); // 侧面微调轮
+  scene.add(tube);
+  // 脚印石板：镜筒正后方，脚尖朝南；黄铜椭圆嵌环 + 南向小箭头，无文字
+  const slabZ = TZ - 1.15;
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.07, 1.25),
+    new THREE.MeshLambertMaterial({ color: 0xb8a888, map: stoneTex }));
+  slab.position.set(TX, TY + 0.035, slabZ); slab.receiveShadow = true; slab.castShadow = true; scene.add(slab);
+  const slabRing = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.025, 8, 36), brass);
+  slabRing.rotation.x = Math.PI / 2; slabRing.scale.set(0.82, 1.12, 1);
+  slabRing.position.set(TX, TY + 0.075, slabZ); scene.add(slabRing);
+  const printMat = mat(0x5a4632);
+  for (const side of [-1, 1]) {
+    const sole = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), printMat);
+    sole.scale.set(0.11, 0.02, 0.25); sole.position.set(TX + side * 0.19, TY + 0.075, slabZ + 0.1); scene.add(sole);
+    const heel = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), printMat);
+    heel.scale.set(0.09, 0.02, 0.1); heel.position.set(TX + side * 0.19, TY + 0.075, slabZ - 0.3); scene.add(heel);
+  }
+  const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.24, 4), brass);
+  arrow.rotation.x = Math.PI / 2; arrow.scale.z = 0.3; // 压扁贴石板，尖朝南
+  arrow.position.set(TX, TY + 0.08, slabZ + 0.48); scene.add(arrow);
+  CIRCLES.push({ x: TX, z: TZ, r: 0.55 }); // 三脚架碰撞（脚印石板可站，不加碰撞）
+}
+
 // ---- 高架桥 + 魔法列车（东西向，横在城堡前方） ----
 const VIA_Z = -60;
 const deck = new THREE.Mesh(new THREE.BoxGeometry(150, 1.2, 4.5), mat(0x8a8578));
