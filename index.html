@@ -1832,6 +1832,184 @@ for (const hx of [-20, 0, 20, 40]) {
   scene.add(g);
 }
 
+/* ---- 房子街门前性格（P1 残项：让「想进去」长在房子上）----
+   四间房外观是同一模子换屋顶色，室内性格在门外没有预告；招牌又占满
+   立面中央（x±3.2、y2.0–5.2），门前小品只能长在招牌两侧的侧翼才
+   看得见。每屋一件、位置语言统一（侧翼、朝来路），性格各异：
+   道馆两盏灯笼已有（±4.9）；游戏屋彩旗串从屋角斜拉到招牌边框景；
+   琴房西侧翼立谱架小牌 + 金音符；工具屋东侧翼立工具挂板。
+   只动门前小品层：不改建筑本体/招牌/进出，落点避四条路
+   （distToRoads 谱架 1.8 / 挂板 2.35）、避节日门前件（hx±5.6/5.9
+   一带，净空 ≥0.1）、避招牌柱与前窗花箱；地面两件登记碰撞。 */
+{
+  // 游戏屋彩旗串：屋角 → 招牌边两道斜串，旗面随风摆（polish.flags 同机制）
+  const buntGeo = new THREE.BufferGeometry();
+  buntGeo.setAttribute('position', new THREE.Float32BufferAttribute(
+    [-0.22, 0, 0, 0.22, 0, 0, 0, -0.58, 0], 3));
+  buntGeo.computeVertexNormals();
+  for (const side of [-1, 1]) {
+    const a = new THREE.Vector3(-20 + side * 4.85, 3.95, -24.35); // 屋角
+    const b = new THREE.Vector3(-20 + side * 3.28, 4.55, -22.58); // 招牌边
+    const pts = [];
+    for (let i = 0; i <= 16; i++) {
+      const t = i / 16, p = a.clone().lerp(b, t);
+      p.y -= Math.sin(t * Math.PI) * 0.35; pts.push(p);
+    }
+    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),
+      new THREE.LineBasicMaterial({ color: 0x3a2c1c })));
+    const d = b.clone().sub(a);
+    for (let i = 0; i < 7; i++) {
+      const t = 0.1 + i * 0.133, p = a.clone().lerp(b, t);
+      p.y -= Math.sin(t * Math.PI) * 0.35;
+      const holder = new THREE.Group();
+      holder.position.copy(p);
+      holder.rotation.y = Math.atan2(-d.z, d.x); // 旗顶边对齐串绳方向
+      const flag = new THREE.Mesh(buntGeo, new THREE.MeshLambertMaterial({
+        color: FLOWER_COLS[(i + (side > 0 ? 3 : 0)) % FLOWER_COLS.length],
+        side: THREE.DoubleSide }));
+      flag.userData.ph = i * 0.8 + (side > 0 ? 2.1 : 0);
+      holder.add(flag); scene.add(holder); polish.flags.push(flag);
+    }
+  }
+  // 琴房谱架小牌：A 形架 + 乐谱面 + 三枚金音符（细杆立在牌顶）
+  const sheetCv = document.createElement('canvas');
+  sheetCv.width = 256; sheetCv.height = 320;
+  const sg = sheetCv.getContext('2d');
+  sg.fillStyle = '#fdf6e3'; sg.fillRect(0, 0, 256, 320);
+  sg.strokeStyle = '#3a2c1c'; sg.lineWidth = 5; sg.strokeRect(10, 10, 236, 300);
+  sg.fillStyle = '#2e2a26';
+  for (let sys = 0; sys < 3; sys++) {
+    const y0 = 58 + sys * 92;
+    sg.lineWidth = 2; sg.strokeStyle = '#5a4a3a';
+    for (let l = 0; l < 5; l++) {
+      sg.beginPath(); sg.moveTo(28, y0 + l * 9); sg.lineTo(228, y0 + l * 9); sg.stroke();
+    }
+    for (let n = 0; n < 6; n++) {
+      const nx = 48 + n * 32, ny = y0 + 8 + ((n * 13 + sys * 7) % 26);
+      sg.save(); sg.translate(nx, ny); sg.rotate(-0.35);
+      sg.beginPath(); sg.ellipse(0, 0, 8, 5.5, 0, 0, Math.PI * 2); sg.fill(); sg.restore();
+      sg.fillRect(nx + 6.5, ny - 34, 2.6, 34);
+      sg.beginPath(); sg.moveTo(nx + 9, ny - 34);
+      sg.quadraticCurveTo(nx + 20, ny - 28, nx + 10, ny - 16); sg.fill();
+    }
+  }
+  const sheetTex = new THREE.CanvasTexture(sheetCv);
+  sheetTex.colorSpace = THREE.SRGBColorSpace;
+  const stand = new THREE.Group();
+  stand.position.set(15.55, 0, -22.7); stand.rotation.y = -0.35; // 面朝来路与广场
+  const boardF = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.42, 0.07), trimWoodMat);
+  boardF.position.set(0, 1.02, 0.1); boardF.rotation.x = -0.16;
+  boardF.castShadow = true; stand.add(boardF);
+  const sheet = new THREE.Mesh(new THREE.PlaneGeometry(1.02, 1.27),
+    new THREE.MeshLambertMaterial({ map: sheetTex }));
+  sheet.position.set(0, 1.03, 0.145); sheet.rotation.x = -0.16; stand.add(sheet);
+  const boardB = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.42, 0.07), trimWoodMat);
+  boardB.position.set(0, 1.02, -0.28); boardB.rotation.x = 0.3; stand.add(boardB);
+  const ledge = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.07, 0.2), trimWoodMat);
+  ledge.position.set(0, 0.36, 0.24); stand.add(ledge); // 谱架托谱沿
+  for (const [nx, ny, ns] of [[-0.42, 2.02, 0.9], [0.02, 2.22, 1.15], [0.44, 1.98, 0.8]]) {
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, ny - 1.68, 6),
+      mat(0x3a2c1c));
+    rod.position.set(nx + 0.14 * ns, (ny + 1.68) / 2, 0.02); stand.add(rod);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.16 * ns, 10, 8), mat(0xc9a227));
+    head.scale.set(1.15, 0.78, 0.5); head.rotation.z = -0.35;
+    head.position.set(nx, ny, 0.02); head.castShadow = true; stand.add(head);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.032 * ns, 0.032 * ns, 0.6 * ns, 6),
+      mat(0xc9a227));
+    stem.position.set(nx + 0.17 * ns, ny + 0.3 * ns, 0.02); stand.add(stem);
+    const flagN = new THREE.Mesh(new THREE.BoxGeometry(0.2 * ns, 0.3 * ns, 0.04),
+      mat(0xc9a227));
+    flagN.position.set(nx + 0.28 * ns, ny + 0.48 * ns, 0.02);
+    flagN.rotation.z = 0.5; stand.add(flagN);
+  }
+  scene.add(stand);
+  CIRCLES.push({ x: 15.55, z: -22.7, r: 0.5 }); // 谱架小牌（基础设施碰撞）
+  // 工具屋工具挂板：洞洞板 + 锤/扳手/螺丝刀/钳/卷尺/水平尺/手锯
+  const pegCv = document.createElement('canvas');
+  pegCv.width = pegCv.height = 256;
+  const pg = pegCv.getContext('2d');
+  pg.fillStyle = '#c8a06a'; pg.fillRect(0, 0, 256, 256);
+  pg.fillStyle = '#8a6a42';
+  for (let i = 0; i < 12; i++) for (let j = 0; j < 12; j++) {
+    pg.beginPath(); pg.arc(16 + i * 20, 16 + j * 20, 3.2, 0, Math.PI * 2); pg.fill();
+  }
+  const pegTex = new THREE.CanvasTexture(pegCv);
+  pegTex.colorSpace = THREE.SRGBColorSpace;
+  const peg = new THREE.Group();
+  peg.position.set(44.45, 0, -22.7); peg.rotation.y = -0.55; // 面朝来路与广场
+  const pegBoard = new THREE.Mesh(new THREE.BoxGeometry(1.35, 1.5, 0.08),
+    new THREE.MeshLambertMaterial({ map: pegTex }));
+  pegBoard.position.y = 1.35; pegBoard.castShadow = true; peg.add(pegBoard);
+  for (const [fx, fy, fw, fh] of [[0, 2.14, 1.45, 0.09], [0, 0.56, 1.45, 0.09],
+      [-0.71, 1.35, 0.09, 1.66], [0.71, 1.35, 0.09, 1.66]]) {
+    const fr = new THREE.Mesh(new THREE.BoxGeometry(fw, fh, 0.1), trimWoodMat);
+    fr.position.set(fx, fy, 0); peg.add(fr);
+  }
+  for (const lx of [-0.58, 0.58]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.62, 0.1), trimWoodMat);
+    leg.position.set(lx, 0.28, -0.05); peg.add(leg);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.62), trimWoodMat);
+    foot.position.set(lx, 0.04, 0.02); peg.add(foot);
+    const brace = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.85, 0.07), trimWoodMat);
+    brace.position.set(lx, 0.42, -0.3); brace.rotation.x = 0.62; peg.add(brace);
+  }
+  const steel = mat(0xb8c0c8), gripWood = mat(0xa06a35);
+  const toolZ = 0.1;
+  { // 锤
+    const h = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.52, 7), gripWood);
+    h.position.set(-0.42, 1.68, toolZ); peg.add(h);
+    const hd = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.11, 0.11), steel);
+    hd.position.set(-0.42, 1.97, toolZ); peg.add(hd);
+  }
+  { // 扳手
+    const h = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.46, 0.045), steel);
+    h.position.set(0.02, 1.66, toolZ); peg.add(h);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.042, 8, 14), steel);
+    ring.position.set(0.02, 1.96, toolZ); peg.add(ring);
+  }
+  for (const [sx, col] of [[0.36, 0xd92b2b], [0.52, 0x2b6cb0]]) { // 螺丝刀一对
+    const h = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.055, 0.24, 8), mat(col));
+    h.position.set(sx, 1.86, toolZ); peg.add(h);
+    const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.3, 6), steel);
+    sh.position.set(sx, 1.59, toolZ); peg.add(sh);
+  }
+  for (const s of [-1, 1]) { // 钳子：交叉双柄 + 钳口
+    const h = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.4, 0.045), mat(0xff8c42));
+    h.position.set(-0.42 + s * 0.07, 1.12, toolZ); h.rotation.z = s * 0.32; peg.add(h);
+    const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.045), steel);
+    jaw.position.set(-0.42 - s * 0.035, 1.4, toolZ); jaw.rotation.z = -s * 0.18; peg.add(jaw);
+  }
+  { // 卷尺 + 水平尺
+    const tape = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.12), mat(0xffd32a));
+    tape.position.set(0.04, 1.22, toolZ); peg.add(tape);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.13, 10), mat(0x2e2a26));
+    hub.rotation.x = Math.PI / 2; hub.position.set(0.04, 1.22, toolZ); peg.add(hub);
+    const level = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.58, 0.05), mat(0x2a9d8f));
+    level.position.set(0.46, 1.2, toolZ); peg.add(level);
+    for (const dy of [-0.16, 0.02, 0.2]) {
+      const vial = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.055, 8),
+        mat(0xbff0d8));
+      vial.rotation.x = Math.PI / 2; vial.position.set(0.46, 1.2 + dy, toolZ); peg.add(vial);
+    }
+  }
+  { // 手锯：梯形锯片 + 木柄，横挂板底
+    const bladeGeo = new THREE.BufferGeometry();
+    bladeGeo.setAttribute('position', new THREE.Float32BufferAttribute([
+      -0.52, 0.09, 0, 0.3, 0.13, 0, 0.3, -0.13, 0,
+      -0.52, 0.09, 0, 0.3, -0.13, 0, -0.52, -0.05, 0], 3));
+    bladeGeo.computeVertexNormals();
+    const blade = new THREE.Mesh(bladeGeo, new THREE.MeshLambertMaterial({
+      color: 0xd4dae2, side: THREE.DoubleSide }));
+    blade.position.set(-0.08, 0.82, toolZ); peg.add(blade);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.3, 0.07), gripWood);
+    grip.position.set(0.36, 0.82, toolZ); peg.add(grip);
+    const gripHole = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.18, 0.08), mat(0x6b4423));
+    gripHole.position.set(0.36, 0.82, toolZ); peg.add(gripHole);
+  }
+  scene.add(peg);
+  CIRCLES.push({ x: 44.45, z: -22.7, r: 0.55 }); // 工具挂板（基础设施碰撞）
+}
+
 // ---- 长椅 / 栅栏 / 灌木：广场与主路的生活气 ----
 function bench(x, z, ry, y) {
   const g = new THREE.Group();
